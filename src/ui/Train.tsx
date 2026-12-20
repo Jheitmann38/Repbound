@@ -5,8 +5,11 @@ import { getExercise, type ExerciseDefinition } from '../domain/exercises.ts';
 import * as S from '../domain/session.ts';
 import { bandLabels, hasUnverifiedAdjustable, isKnownLoad, knownDumbbellLoads } from '../domain/equipment.ts';
 import { formatLoad, localTimeZone, restRemainingSec, trimNum } from '../domain/util.ts';
-import { Card, Confirm, fmtClock, fmtDate, go, Icon, NumField, Screen, Sheet, Stepper } from './common.tsx';
+import { Card, Confirm, fmtClock, fmtDate, go, Icon, NumField, Screen, Segmented, Sheet, Stepper } from './common.tsx';
 import { ExercisePicker } from './Exercises.tsx';
+import { CoachNote, EffortRow, effortTargets } from './Coach.tsx';
+import { assessReadiness, CONFIG, estimateSession, plannedInstance, reasonText, recommend, substitutes } from '../domain/coach/index.ts';
+import { nowIso, uid } from '../domain/util.ts';
 
 export function TrainScreen() {
   const { data } = useStore();
@@ -24,12 +27,34 @@ function Builder({ draft }: { draft?: Session }) {
   const [picking, setPicking] = useState(false);
   const [discard, setDiscard] = useState(false);
 
+  const { data } = useStore();
+  const [swapFor, setSwapFor] = useState<ExerciseInstance | null>(null);
   const ensure = (): Session => draft ?? S.createDraft({ timeZone: localTimeZone(), ...(equipment ? { equipmentProfileId: equipment.id } : {}) });
   const save = (s: Session) => void saveSession(s);
+  const coach = draft?.source === 'coach';
+  const est = draft && draft.exercises.length ? estimateSession(draft) : 0;
 
   return (
-    <Screen title="Build workout">
-      <p className="mode-badge">Manual mode · you choose the plan</p>
+    <Screen title={coach ? draft!.title : 'Build workout'}>
+      {coach && draft?.plan ? (
+        <>
+          <p className="mode-badge">
+            Recommended · about {est} min{draft.plan.minutesAvailable ? ` of your ${draft.plan.minutesAvailable}` : ''} · edit anything
+          </p>
+          <details className="why">
+            <summary>Why this plan</summary>
+            <ul>
+              {draft.plan.reasons.map((r) => (
+                <li key={r}>{reasonText(r)}</li>
+              ))}
+            </ul>
+            <p className="hint">Rules {draft.plan.rulesVersion}. Timing includes warm-up, setup and full rest, and is approximate.</p>
+          </details>
+          {draft.plan.dropped.length > 0 && <p className="hint">Left out to fit your time: {draft.plan.dropped.map((id) => getExercise(id)?.name ?? id).join(', ')}.</p>}
+        </>
+      ) : (
+        <p className="mode-badge">Manual mode · you choose the plan</p>
+      )}
       {!draft || draft.exercises.length === 0 ? (
         <Card className="empty">
           <p>Add exercises to build today's session. Only movements your equipment supports are offered.</p>
@@ -44,7 +69,7 @@ function Builder({ draft }: { draft?: Session }) {
             {draft.exercises.map((inst, i) => {
               const def = getExercise(inst.exerciseId);
               if (!def) return null;
-              const setsPerSide = def.unilateral ? inst.sets.length / 2 : inst.sets.length;
+              const setsPerSide = inst.sets.filter((x) => x.type === 'working' && (!def.unilateral || x.side === 'left')).length;
               return (
                 <li key={inst.id} className="card builder-item">
                   <div className="row between">
@@ -56,11 +81,16 @@ function Builder({ draft }: { draft?: Session }) {
                       <button className="icon-btn sm" aria-label={`Move ${def.name} down`} disabled={i === draft.exercises.length - 1} onClick={() => save(S.moveExercise(draft, inst.id, 1))}>
                         <Icon name="down" size={18} />
                       </button>
+                      <button className="icon-btn sm" aria-label={`Swap ${def.name}`} onClick={() => setSwapFor(inst)}>
+                        <Icon name="swap" size={18} />
+                      </button>
                       <button className="icon-btn sm" aria-label={`Remove ${def.name}`} onClick={() => save(S.removeExercise(draft, inst.id))}>
                         <Icon name="x" size={18} />
                       </button>
                     </div>
                   </div>
+                  <CoachNote session={draft} inst={inst} save={save} unit={data.settings.unit} />
+                  {inst.sets[0]?.load && <p className="hint">Weight: {formatLoad(inst.sets.find((x) => x.type === 'working')?.load?.value ?? inst.sets[0].load.value, inst.sets[0].load.unit, data.settings.unit)}{def.convention === 'per_dumbbell' ? ' per dumbbell' : ''}{inst.sets.some((x) => x.type === 'practice') ? ' · starts with a light practice set' : ''}</p>}
                   <div className="row wrap gap">
                     <span className="label-sm">Sets{def.unilateral ? ' per side' : ''}</span>
                     <Stepper
@@ -68,10 +98,7 @@ function Builder({ draft }: { draft?: Session }) {
                       value={setsPerSide}
                       min={1}
                       max={8}
-                      onChange={(n) => {
-                        const fresh = S.makeInstance(def, n);
-                        save({ ...draft, exercises: draft.exercises.map((e) => (e.id === inst.id ? { ...e, targetSets: n, sets: fresh.sets } : e)) });
-                      }}
+                      onChange={(n) => save(S.setWorkingSets(draft, inst.id, n))}
                     />
                     {def.metric === 'reps' ? (
                       <span className="row gap-sm">
@@ -107,6 +134,7 @@ function Builder({ draft }: { draft?: Session }) {
             <button className="btn primary wide big" onClick={() => void saveSession(S.startSession(draft, localTimeZone()))}>
               Start workout
             </button>
+            {coach && <p className="hint center">Opens in guided mode, one set at a time. Switch to the full list any time.</p>}
             <button className="link" onClick={() => setDiscard(true)}>
               Discard draft
             </button>
@@ -121,6 +149,7 @@ function Builder({ draft }: { draft?: Session }) {
           setPicking(false);
         }}
       />
+      {draft && swapFor && <SwapSheet session={draft} inst={swapFor} onClose={() => setSwapFor(null)} />}
       <Confirm
         open={discard}
         title="Discard this draft?"
@@ -155,7 +184,7 @@ function useNow(active: boolean): number {
 }
 
 function Logger({ session }: { session: Session }) {
-  const { data, saveSession } = useStore();
+  const { data, saveSession, updateProfile } = useStore();
   const equipment = data.equipment.find((e) => e.id === session.equipmentProfileId) ?? data.equipment.find((e) => e.active);
   const unit = data.settings.unit;
   const [picking, setPicking] = useState(false);
@@ -180,10 +209,19 @@ function Logger({ session }: { session: Session }) {
     }
     let next = r.session;
     const remaining = S.countSets(next);
-    if (inst.restSec > 0 && remaining.completed < remaining.planned) next = S.startRest(next, inst.restSec, inst.id);
+    // A unilateral set pair rests after the second side; a light practice set gets a shorter rest.
+    const pairOpen = set.side === 'left' && inst.sets.some((x) => x.side === 'right' && !x.completed && x.type === set.type);
+    const rest = set.type === 'practice' ? Math.min(CONFIG.practiceRestSec, inst.restSec) : inst.restSec;
+    if (rest > 0 && remaining.completed < remaining.planned && !pairOpen) next = S.startRest(next, rest, inst.id);
     save(next);
   };
   const ctx: LogCtx = { session, save, sessions: data.sessions, unit, equipment, loads, onComplete };
+  const mode = session.mode ?? (session.source === 'coach' ? 'guided' : 'list');
+  const confirmPain = (inst: ExerciseInstance) => {
+    save(S.reportPain(session, inst.id));
+    // Pain also marks the movement to avoid, so the coach won't plan it until the user clears it.
+    void updateProfile((p) => (p.restrictions.some((r) => r.exerciseId === inst.exerciseId) ? p : { ...p, restrictions: [...p.restrictions, { id: uid(), exerciseId: inst.exerciseId, source: 'pain', note: 'Reported pain during a workout', createdAt: nowIso() }] }));
+  };
 
   return (
     <Screen
@@ -194,23 +232,30 @@ function Logger({ session }: { session: Session }) {
         </button>
       }
     >
-      <p className="mode-badge">
-        Manual mode · {completed}/{planned} sets · started {session.startedAt ? new Date(session.startedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : ''}
-      </p>
+      <div className="row between wrap gap">
+        <p className="mode-badge">
+          {session.source === 'coach' ? 'Coach plan' : 'Manual mode'} · {completed}/{planned} sets · started {session.startedAt ? new Date(session.startedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : ''}
+        </p>
+        <Segmented label="Workout view" value={mode} onChange={(m) => save(S.setMode(session, m))} options={[{ id: 'guided', label: 'Guided' }, { id: 'list', label: 'List' }]} />
+      </div>
       {hasUnverifiedAdjustable(equipment) && <p className="hint">Your adjustable dumbbell settings are marked “unsure.” Enter the real settings in Settings → Equipment so suggestions match what you have.</p>}
       <datalist id="known-loads">
         {loads.map((w) => (
           <option key={w} value={w} />
         ))}
       </datalist>
-      <div className="stack">
-        {session.exercises.map((inst) => (
-          <ExerciseCard key={inst.id} ctx={ctx} inst={inst} onPain={() => setPainFor(inst)} />
-        ))}
-        <button className="btn ghost wide" onClick={() => setPicking(true)}>
-          <Icon name="plus" size={18} /> Add exercise
-        </button>
-      </div>
+      {mode === 'guided' ? (
+        <Guided ctx={ctx} onPain={setPainFor} onFinish={() => setFinishing(true)} onAdd={() => setPicking(true)} />
+      ) : (
+        <div className="stack">
+          {session.exercises.map((inst) => (
+            <ExerciseCard key={inst.id} ctx={ctx} inst={inst} onPain={() => setPainFor(inst)} />
+          ))}
+          <button className="btn ghost wide" onClick={() => setPicking(true)}>
+            <Icon name="plus" size={18} /> Add exercise
+          </button>
+        </div>
+      )}
       <RestBar session={session} save={save} />
       {toast && (
         <div className="toast" role="status">
@@ -232,14 +277,14 @@ function Logger({ session }: { session: Session }) {
         confirmLabel="Stop movement"
         onCancel={() => setPainFor(null)}
         onConfirm={() => {
-          if (painFor) save(S.reportPain(session, painFor.id));
+          if (painFor) confirmPain(painFor);
           setPainFor(null);
         }}
         body={
           <>
             <p>Pain means stop. This movement will end for today: sets you completed stay logged and the remaining sets are removed.</p>
             <p>If pain is severe, doesn't settle, or comes with other worrying symptoms, stop training and seek appropriate medical advice. Repbound can't diagnose pain.</p>
-            <p>You can mark the movement to avoid in Settings → Movements to avoid.</p>
+            <p>The coach will leave this movement out of future plans until you clear it in Settings → Movements to avoid.</p>
           </>
         }
       />
@@ -277,7 +322,9 @@ function ExerciseCard({ ctx, inst, onPain }: { ctx: LogCtx; inst: ExerciseInstan
           <Icon name="info" />
         </a>
       </div>
+      <CoachNote session={session} inst={inst} save={save} unit={unit} />
       {prev && <p className="prev">Last time ({fmtDate(prev.dateKey)}): {summarizeSets(prev.sets, def, unit)}</p>}
+      {def.convention === 'bodyweight' && <SetupNote ctx={ctx} inst={inst} />}
       {inst.painStopped && (
         <p className="stop-note" role="note">
           <Icon name="alert" size={16} /> Stopped for pain. No further sets today.
@@ -285,7 +332,10 @@ function ExerciseCard({ ctx, inst, onPain }: { ctx: LogCtx; inst: ExerciseInstan
       )}
       <div className="sets" role="table" aria-label={`${def.name} sets`}>
         {inst.sets.map((set, i) => (
-          <SetRow key={set.id} ctx={ctx} index={i} def={def} inst={inst} set={set} />
+          <div key={set.id}>
+            <SetRow ctx={ctx} index={i} def={def} inst={inst} set={set} />
+            {effortTargets(inst).includes(set.id) && <EffortRow session={session} inst={inst} set={set} save={save} unit={unit} />}
+          </div>
         ))}
       </div>
       {!inst.painStopped && (
@@ -315,7 +365,9 @@ function SetRow({ ctx, def, inst, set, index }: { ctx: LogCtx; def: ExerciseDefi
     upd({ type: order[(order.indexOf(set.type) + 1) % order.length]! });
   };
   const unknownLoad = set.load && (def.convention === 'per_dumbbell' || def.convention === 'total') && loads.length > 0 && !isKnownLoad(equipment, set.load.value, set.load.unit);
-  const n = def.unilateral ? Math.floor(index / 2) + 1 : index + 1;
+  void index;
+  const same = inst.sets.filter((x) => x.type === set.type && (!def.unilateral || x.side === set.side));
+  const n = same.findIndex((x) => x.id === set.id) + 1;
   return (
     <div className={`set-row ${set.completed ? 'done' : ''}`} role="row">
       <button className={`set-type t-${set.type}`} onClick={cycleType} aria-label={`Set ${n}${set.side ? ' ' + set.side : ''}, type ${set.type}. Tap to change`} disabled={inst.painStopped}>
@@ -441,6 +493,237 @@ function FinishSheet({ open, session, onClose }: { open: boolean; session: Sessi
           Keep training
         </button>
       </div>
+    </Sheet>
+  );
+}
+
+// ------------------------------------------------------------------ Guided view (same session record as the list view)
+
+function Guided({ ctx, onPain, onFinish, onAdd }: { ctx: LogCtx; onPain: (i: ExerciseInstance) => void; onFinish: () => void; onAdd: () => void }) {
+  const { session, save, sessions, unit, equipment, loads } = ctx;
+  const pos = S.guidedPosition(session);
+  const [view, setView] = useState<number | null>(null);
+  const [hold, setHold] = useState<{ inst: string; set: string } | null>(null);
+  const total = session.exercises.length;
+  let idx = view ?? pos.index;
+  if (hold) {
+    const h = session.exercises.findIndex((e) => e.id === hold.inst);
+    if (h >= 0) idx = h;
+  }
+  idx = Math.min(Math.max(0, idx), Math.max(0, total - 1));
+  const inst = session.exercises[idx];
+  const allDone = session.exercises.every((e) => e.painStopped || e.sets.every((x) => x.completed));
+
+  if (!inst)
+    return (
+      <Card className="empty">
+        <p>No exercises in this workout.</p>
+        <button className="btn ghost wide" onClick={onAdd}>
+          <Icon name="plus" size={18} /> Add exercise
+        </button>
+      </Card>
+    );
+  const def = getExercise(inst.exerciseId);
+  if (!def) return null;
+  const prev = S.previousPerformance(sessions, def.id, session.id);
+  const heldSet = hold ? inst.sets.find((x) => x.id === hold.set) : undefined;
+  const open = heldSet ? undefined : inst.painStopped ? undefined : inst.sets.find((x) => !x.completed);
+  const next = () => {
+    setHold(null);
+    setView(null);
+  };
+  const complete = (set: SetRecord) => {
+    const showEffort = effortTargets(inst).includes(set.id);
+    ctx.onComplete(inst, set);
+    if (set.reps === undefined && set.seconds === undefined) return; // completion refused; toast explains
+    if (showEffort) setHold({ inst: inst.id, set: set.id });
+    else if (view !== null && !inst.sets.some((x) => !x.completed && x.id !== set.id)) setView(null);
+  };
+  const working = inst.sets.filter((x) => x.type === 'working' && (!def.unilateral || x.side !== 'right'));
+  const target = def.metric === 'time' ? `${inst.targetSeconds ?? '—'}s` : `${inst.targetRepsMin ?? '?'}–${inst.targetRepsMax ?? '?'} reps`;
+  const label = (x: SetRecord) => {
+    if (x.type === 'practice') return 'Practice set · light, learn the movement';
+    if (x.type === 'warmup') return 'Warm-up set';
+    const k = inst.sets.filter((y) => y.type === 'working' && (!def.unilateral || y.side === x.side)).findIndex((y) => y.id === x.id) + 1;
+    return `Set ${k} of ${working.length}${x.side && x.side !== 'both' ? ` · ${x.side === 'left' ? 'left' : 'right'} side` : ''}`;
+  };
+  const nextName = session.exercises.slice(idx + 1).find((e) => !e.painStopped && e.sets.some((x) => !x.completed));
+
+  return (
+    <div className="stack guided">
+      <div className="row between">
+        <button className="icon-btn" aria-label="Previous exercise" disabled={idx === 0} onClick={() => { setHold(null); setView(idx - 1); }}>
+          <Icon name="prev" />
+        </button>
+        <p className="guided-pos" aria-live="polite">
+          Exercise {idx + 1} of {total}
+        </p>
+        <button className="icon-btn" aria-label="Next exercise" disabled={idx >= total - 1} onClick={() => { setHold(null); setView(idx + 1); }}>
+          <Icon name="next" />
+        </button>
+      </div>
+      <Card className={`hero guided-card ${inst.painStopped ? 'stopped' : ''}`} aria-label={def.name}>
+        <div className="row between">
+          <h2 className="ex-title">{def.name}</h2>
+          <a className="icon-btn" href={`#/exercise/${def.id}`} aria-label={`How to do ${def.name}`}>
+            <Icon name="info" />
+          </a>
+        </div>
+        <p className="muted sm">
+          Target {target} · rest {inst.restSec}s
+        </p>
+        <CoachNote session={session} inst={inst} save={save} unit={unit} />
+        {prev && <p className="prev">Last time ({fmtDate(prev.dateKey)}): {summarizeSets(prev.sets, def, unit)}</p>}
+        {def.convention === 'bodyweight' && <SetupNote ctx={ctx} inst={inst} />}
+        {inst.painStopped && (
+          <p className="stop-note" role="note">
+            <Icon name="alert" size={16} /> Stopped for pain. No further sets today.
+          </p>
+        )}
+        {open && (
+          <div className="guided-set">
+            <p className="eyebrow">{label(open)}</p>
+            <GuidedFields ctx={ctx} def={def} inst={inst} set={open} />
+            <button className="btn primary wide big" onClick={() => complete(open)}>
+              <Icon name="check" /> Complete set
+            </button>
+          </div>
+        )}
+        {heldSet && (
+          <div className="guided-set">
+            <p className="eyebrow">{label(heldSet)} · done</p>
+            <p>{summarizeSets([heldSet], def, unit)}</p>
+            <EffortRow session={session} inst={inst} set={heldSet} save={save} unit={unit} />
+            <button className="btn primary wide" onClick={next}>
+              {inst.sets.some((x) => !x.completed) ? 'Next set' : nextName ? `Next: ${getExercise(nextName.exerciseId)?.name ?? 'exercise'}` : 'Continue'}
+            </button>
+          </div>
+        )}
+        {!open && !heldSet && !inst.painStopped && (
+          <div className="guided-set">
+            <p className="ok">All sets done for this movement.</p>
+            {S.effortSet(inst)?.completed && <EffortRow session={session} inst={inst} set={S.effortSet(inst)!} save={save} unit={unit} />}
+          </div>
+        )}
+        {!inst.painStopped && (
+          <div className="row between">
+            <button className="btn ghost sm" onClick={() => save(S.addSet(session, inst.id))}>
+              <Icon name="plus" size={16} /> Set
+            </button>
+            <button className="btn ghost sm warn" onClick={() => onPain(inst)}>
+              Report pain
+            </button>
+          </div>
+        )}
+      </Card>
+      {allDone ? (
+        <Card className="hero">
+          <h2>All planned sets are done</h2>
+          <button className="btn primary wide big" onClick={onFinish}>
+            Finish workout
+          </button>
+        </Card>
+      ) : (
+        nextName && <p className="hint">Up next: {getExercise(nextName.exerciseId)?.name}</p>
+      )}
+      <ol className="guided-map" aria-label="Exercises in this workout">
+        {session.exercises.map((e, i) => {
+          const d = e.sets.filter((x) => x.completed).length;
+          return (
+            <li key={e.id}>
+              <button className={`chip ${i === idx ? 'on' : ''}`} onClick={() => { setHold(null); setView(i); }} aria-current={i === idx ? 'step' : undefined}>
+                {getExercise(e.exerciseId)?.name ?? e.exerciseId} <small>{e.painStopped ? 'stopped' : `${d}/${e.sets.length}`}</small>
+              </button>
+            </li>
+          );
+        })}
+      </ol>
+      <button className="btn ghost wide" onClick={onAdd}>
+        <Icon name="plus" size={18} /> Add exercise
+      </button>
+      {hasUnverifiedAdjustable(equipment) && loads.length === 0 && <p className="hint">Enter your real dumbbell settings in Settings → Equipment so weights can be suggested.</p>}
+    </div>
+  );
+}
+
+function GuidedFields({ ctx, def, inst, set }: { ctx: LogCtx; def: ExerciseDefinition; inst: ExerciseInstance; set: SetRecord }) {
+  const { session, save, unit, equipment, loads } = ctx;
+  const upd = (patch: Partial<SetRecord>) => save(S.updateSet(session, inst.id, set.id, patch));
+  const unknownLoad = set.load && (def.convention === 'per_dumbbell' || def.convention === 'total') && loads.length > 0 && !isKnownLoad(equipment, set.load.value, set.load.unit);
+  return (
+    <div className="guided-fields">
+      {(def.convention === 'per_dumbbell' || def.convention === 'total') && (
+        <label className="big-field">
+          <span>Weight{def.convention === 'per_dumbbell' ? ' per dumbbell' : ' (total)'}</span>
+          <span className="row gap-sm">
+            <NumField decimal className="big" label={`Weight ${def.convention === 'per_dumbbell' ? 'per dumbbell' : 'total'}`} value={set.load?.value} list="known-loads" placeholder="wt" onCommit={(v) => upd(v === undefined ? { load: undefined } : { load: { value: v, unit: set.load?.unit ?? unit } })} />
+            <small>{set.load?.unit ?? unit}</small>
+          </span>
+        </label>
+      )}
+      {def.convention === 'band' && (
+        <label className="big-field">
+          <span>Band</span>
+          <select className="text" aria-label="Band" value={set.bandLabel ?? ''} onChange={(e) => upd({ bandLabel: e.target.value || undefined })}>
+            <option value="">Band…</option>
+            {bandLabels(equipment).map((b) => (
+              <option key={b} value={b}>{b || 'Unlabeled'}</option>
+            ))}
+          </select>
+        </label>
+      )}
+      <label className="big-field">
+        <span>{def.metric === 'reps' ? 'Reps' : 'Seconds'}</span>
+        {def.metric === 'reps' ? (
+          <NumField className="big" label="Reps" value={set.reps} placeholder="reps" onCommit={(v) => upd({ reps: v })} />
+        ) : (
+          <NumField className="big" label="Seconds" value={set.seconds} placeholder="sec" onCommit={(v) => upd({ seconds: v })} />
+        )}
+      </label>
+      {unknownLoad && <p className="row-note">Not one of your listed weights. Check your equipment.</p>}
+    </div>
+  );
+}
+
+function SetupNote({ ctx, inst }: { ctx: LogCtx; inst: ExerciseInstance }) {
+  const [text, setText] = useState(inst.note ?? '');
+  useEffect(() => setText(inst.note ?? ''), [inst.id, inst.note]);
+  return (
+    <label className="field">
+      <span>Setup used (e.g. kitchen counter, step height)</span>
+      <input className="text" value={text} placeholder="Describe your support or position" onChange={(e) => setText(e.target.value)} onBlur={() => text !== (inst.note ?? '') && ctx.save(S.updateInstance(ctx.session, inst.id, { note: text.trim() || undefined }))} />
+    </label>
+  );
+}
+
+function SwapSheet({ session, inst, onClose }: { session: Session; inst: ExerciseInstance; onClose: () => void }) {
+  const { data, saveSession } = useStore();
+  const equipment = useActiveEquipment();
+  const used = session.exercises.map((e) => e.exerciseId);
+  const list = substitutes(inst.exerciseId, { profile: data.profile, equipment, sessions: data.sessions, ...(session.readiness ? { readiness: session.readiness } : {}) }, used);
+  const pick = (def: ExerciseDefinition) => {
+    const rec = recommend(def, { sessions: data.sessions, equipment, unit: data.settings.unit, assessment: assessReadiness(session.readiness), excludeSessionId: session.id });
+    const sets = Math.max(1, inst.targetSets);
+    const replacement = plannedInstance({ def, rec, sets, restSec: def.restSec, compound: def.compound, slot: 'acc' });
+    void saveSession(S.swapExercise(session, inst.id, def.id, replacement));
+    onClose();
+  };
+  return (
+    <Sheet open onClose={onClose} title={`Swap ${getExercise(inst.exerciseId)?.name ?? ''}`}>
+      {list.length === 0 ? (
+        <p className="muted">No suitable substitute for your equipment and settings. You can remove it, or add any exercise from the library.</p>
+      ) : (
+        <ul className="pick-list">
+          {list.map((d) => (
+            <li key={d.id}>
+              <button className="pick" onClick={() => pick(d)}>
+                <span className="pick-name">{d.name}</span>
+                <span className="pick-meta">Same pattern · history kept separately</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
     </Sheet>
   );
 }

@@ -49,6 +49,7 @@ const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object
 const isStr = (v: unknown): v is string => typeof v === 'string' && v.length > 0;
 const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const optNum = (v: unknown) => v === undefined || isNum(v);
+const RIR_BANDS = ['4+', '2-3', '1', '0', 'unknown'];
 
 function checkSession(s: unknown, i: number, errors: string[]): void {
   const at = `sessions[${i}]`;
@@ -56,6 +57,9 @@ function checkSession(s: unknown, i: number, errors: string[]): void {
   if (!isStr(s.id)) errors.push(`${at}.id missing`);
   if (!SESSION_STATUSES.includes(s.status as Session['status'])) errors.push(`${at}.status invalid`);
   if (!isStr(s.dateKey) || !/^\d{4}-\d{2}-\d{2}$/.test(s.dateKey)) errors.push(`${at}.dateKey invalid`);
+  if (s.source !== undefined && s.source !== 'manual' && s.source !== 'coach') errors.push(`${at}.source invalid`);
+  if (s.mode !== undefined && s.mode !== 'guided' && s.mode !== 'list') errors.push(`${at}.mode invalid`);
+  if (s.readiness !== undefined && (!isObj(s.readiness) || typeof s.readiness.skipped !== 'boolean')) errors.push(`${at}.readiness invalid`);
   if (!Array.isArray(s.exercises)) return void errors.push(`${at}.exercises missing`);
   s.exercises.forEach((e, j) => {
     const ea = `${at}.exercises[${j}]`;
@@ -65,6 +69,7 @@ function checkSession(s: unknown, i: number, errors: string[]): void {
       if (!isObj(x) || !isStr(x.id) || typeof x.completed !== 'boolean') return void errors.push(`${sa} invalid`);
       if (!optNum(x.reps) || !optNum(x.seconds)) errors.push(`${sa} has non-numeric reps/seconds`);
       if (x.load !== undefined && (!isObj(x.load) || !isNum(x.load.value) || (x.load.unit !== 'lb' && x.load.unit !== 'kg'))) errors.push(`${sa}.load invalid`);
+      if (x.rir !== undefined && !RIR_BANDS.includes(x.rir as string)) errors.push(`${sa}.rir invalid`);
     });
   });
 }
@@ -110,9 +115,23 @@ export function parseBackup(text: string): ParseResult {
     if ((data.sessions as Session[]).filter((s) => s?.status === 'in_progress').length > 1) errors.push('More than one in-progress session.');
   }
   if (errors.length) return { ok: false, errors: errors.slice(0, 20) };
-  const backup = raw as unknown as BackupFile;
-  // Future schema migrations hook in here (v1 is current; nothing to migrate).
+  const backup = migrateBackup(raw as unknown as BackupFile);
   return { ok: true, backup, counts: countBackup(backup.data) };
+}
+
+/**
+ * Brings older data up to the current schema. v1 → v2 only added optional fields
+ * (readiness, plan, coach advice, effort flags, weekly target), so v1 records are valid as-is.
+ * Raw values are never rewritten.
+ */
+export function migrateData(data: AppData, fromVersion: number): AppData {
+  if (fromVersion >= SCHEMA_VERSION) return data;
+  return { ...data, sessions: data.sessions.map((s) => ({ ...s, source: s.source ?? 'manual' })) };
+}
+
+function migrateBackup(b: BackupFile): BackupFile {
+  if (b.schemaVersion >= SCHEMA_VERSION) return b;
+  return { ...b, schemaVersion: SCHEMA_VERSION, data: migrateData(b.data, b.schemaVersion) };
 }
 
 export function backupFileName(now = new Date()): string {

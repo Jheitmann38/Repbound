@@ -5,6 +5,26 @@ import { weekStartKey } from '../domain/util.ts';
 import type { Session } from '../domain/types.ts';
 import { Card, Confirm, fmtDate, go, Icon, Screen } from './common.tsx';
 import { summarizeSets } from './Train.tsx';
+import { assessReadiness, newPRs, reasonText, recommend, type PrRecord } from '../domain/coach/index.ts';
+import { formatLoad, convertLoad, trimNum } from '../domain/util.ts';
+import { useActiveEquipment } from '../data/store.tsx';
+
+function prText(p: PrRecord, unit: 'lb' | 'kg'): string {
+  const name = getExercise(p.exerciseId)?.name ?? p.exerciseId;
+  const side = p.side && p.side !== 'both' ? ` (${p.side})` : '';
+  const kgCtx = p.context?.endsWith('kg') ? Number(p.context.slice(0, -2)) : undefined;
+  const w = (kg: number) => `${trimNum(Math.round(convertLoad(kg, 'kg', unit) * 10) / 10)} ${unit}`;
+  switch (p.kind) {
+    case 'max_load':
+      return `${name}${side}: heaviest weight, ${w(p.value)}`;
+    case 'reps_at_load':
+      return `${name}${side}: ${p.value} reps at ${kgCtx !== undefined ? w(kgCtx) : 'this weight'}`;
+    case 'max_reps':
+      return `${name}${side}: ${p.value} reps${p.context && p.context !== 'band' ? ` with ${p.context}` : ''}`;
+    case 'max_seconds':
+      return `${name}${side}: ${p.value}s${kgCtx !== undefined ? ` at ${w(kgCtx)}` : ''}`;
+  }
+}
 
 const STATUS_LABEL: Record<Session['status'], string> = {
   draft: 'Draft',
@@ -26,7 +46,7 @@ export function ProgressScreen() {
   }
   return (
     <Screen title="Progress">
-      <p className="mode-badge">History · PRs, trends and optional metrics arrive in later updates</p>
+      <p className="mode-badge">History · records show on each workout · charts and trends arrive in a later update</p>
       {history.length === 0 ? (
         <Card className="empty">
           <p>No finished workouts yet. Your history appears here once you log a session.</p>
@@ -66,6 +86,9 @@ export function SessionDetail({ id }: { id: string }) {
   const s = data.sessions.find((x) => x.id === id);
   if (!s) return <Screen title="Workout" back="progress"><p>This workout no longer exists.</p></Screen>;
   const unit = data.settings.unit;
+  const prs = newPRs(s, data.sessions);
+  const finished = data.sessions.filter((x) => x.status === 'completed' || x.status === 'partial');
+  const latest = finished.sort((a, b) => (b.endedAt ?? '').localeCompare(a.endedAt ?? ''))[0]?.id === s.id;
   return (
     <Screen title={s.title} back="progress">
       <p className="mode-badge">
@@ -73,6 +96,21 @@ export function SessionDetail({ id }: { id: string }) {
         {s.startedAt && s.endedAt ? ` · ${Math.max(1, Math.round((Date.parse(s.endedAt) - Date.parse(s.startedAt)) / 60000))} min` : ''}
       </p>
       {s.endReason && <p className="muted">Note: {s.endReason}</p>}
+      {prs.length > 0 && (
+        <Card className="hero">
+          <p className="eyebrow">New records</p>
+          <ul>
+            {prs.map((p) => (
+              <li key={`${p.exerciseId}${p.kind}${p.side ?? ''}${p.context ?? ''}`}>
+                {prText(p, unit)}
+                {p.unverified ? <small className="muted"> · effort not recorded</small> : null}
+              </li>
+            ))}
+          </ul>
+          <p className="hint">Records compare only finished working sets of the same exercise. Warm-ups, practice sets and sets stopped for pain don't count.</p>
+        </Card>
+      )}
+      {latest && s.status !== 'abandoned' && <NextTime session={s} />}
       <div className="stack">
         {s.exercises.map((e) => {
           const def = getExercise(e.exerciseId);
@@ -85,6 +123,8 @@ export function SessionDetail({ id }: { id: string }) {
                 </p>
               )}
               {def && e.sets.length > 0 && <p>{summarizeSets(e.sets, def, unit)}</p>}
+              {e.sets.some((x) => x.rir) && <p className="hint">Effort: {e.sets.filter((x) => x.rir).map((x) => (x.type === 'practice' ? `practice ${x.rir === '4+' ? 'easy' : x.rir === '0' ? 'very hard' : '2–3 left'}` : `${x.rir} reps left`)).join(', ')}{e.sets.some((x) => x.incomplete) ? ' · a set wasn\'t finished' : ''}</p>}
+              {e.note && <p className="hint">Setup: {e.note}</p>}
               {e.sets.some((x) => x.type === 'warmup') && <p className="hint">Includes warm-up sets.</p>}
             </Card>
           );
@@ -107,5 +147,36 @@ export function SessionDetail({ id }: { id: string }) {
         }}
       />
     </Screen>
+  );
+}
+
+/** What the coach would suggest next time for each movement, assuming you feel ready. */
+function NextTime({ session }: { session: Session }) {
+  const { data } = useStore();
+  const equipment = useActiveEquipment();
+  const unit = data.settings.unit;
+  const a = assessReadiness({ at: '', skipped: false, sleep: 'good', energy: 'ready', soreness: 'none', pain: false });
+  const items = session.exercises.flatMap((e) => {
+    const def = getExercise(e.exerciseId);
+    if (!def || e.painStopped) return [];
+    const r = recommend(def, { sessions: data.sessions, equipment, unit, assessment: a });
+    const what = r.load ? formatLoad(r.load.value, r.load.unit, unit) + (def.convention === 'per_dumbbell' ? ' per dumbbell' : '') : r.bandLabel ?? (def.convention === 'bodyweight' ? 'bodyweight' : '');
+    const amount = def.metric === 'time' ? `${r.seconds}s` : `${r.repsMin}–${r.repsMax} reps${r.repTotalTarget ? ` (aim ${r.repTotalTarget} total)` : ''}`;
+    return [{ id: e.id, name: def.name, line: [what, amount].filter(Boolean).join(' · '), why: reasonText(r.reasons.find((c) => c !== 'UNILATERAL_CONSERVATIVE') ?? r.reasons[0] ?? '') }];
+  });
+  if (!items.length) return null;
+  return (
+    <Card>
+      <h2>Next time</h2>
+      <ul className="next-list">
+        {items.map((i) => (
+          <li key={i.id}>
+            <strong>{i.name}</strong>: {i.line}
+            <small className="muted"> {i.why}</small>
+          </li>
+        ))}
+      </ul>
+      <p className="hint">If you feel ready. The coach adjusts to your check-in on the day.</p>
+    </Card>
   );
 }

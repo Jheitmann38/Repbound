@@ -3,15 +3,15 @@
 An original, mobile-first strength-training app with RPG progression, built as an installable PWA.
 **Local-first:** workouts, equipment and settings live only on your device. No account, no server, no analytics.
 
-**Status:** Phase 1 of 4 (manual logging foundation). See [docs/STATUS.md](docs/STATUS.md).
+**Status:** Phase 2 of 4 (coaching engine & guided training). See [docs/STATUS.md](docs/STATUS.md).
 
 ## Use it
 
-- App: https://jheitmann38.github.io/Repbound/ (once GitHub Pages is enabled)
+- App: https://jheitmann38.github.io/Repbound/
 - iPhone install: open the link in **Safari**, tap **Share → Add to Home Screen**, then open Repbound from the home screen once while online so the offline cache finishes.
 - Back up regularly: **Settings → Export backup → Save to Files.** See [docs/BACKUP.md](docs/BACKUP.md).
 
-## What works in Phase 1
+## What works
 
 - Onboarding (optional, skippable, autosaved), equipment profiles with verified loads only (no guessed increments)
 - 22-exercise library with plain-text setup, cues, breathing, mistakes and safety notes (draft, pending review)
@@ -20,7 +20,11 @@ An original, mobile-first strength-training app with RPG progression, built as a
 - Full JSON backup/restore (validated, previewed, atomic), delete-all, persistent-storage request
 - Offline app shell, dark/light theme, reduce motion, lb/kg display
 
-Not yet built (and not faked): adaptive coach, readiness check, guided mode, PRs, charts, XP/character. See [docs/TASKS.md](docs/TASKS.md).
+- **Coach (Phase 2):** quick check-in → recommended full-body session (A/B) sized to your time with honest estimates; calibration with practice sets; double progression with a load-jump guardrail; bodyweight, band, timed and per-side handling; pain and soreness exclusions; return-after-break and recovery days. Every recommendation shows its reason and rule version, and everything stays editable.
+- **Guided mode** (one set at a time) and list mode on the same session record; optional effort question on the last set, with a flag icon for a set you couldn't finish
+- Records (PRs) from comparable working sets only; "Next time" suggestions after each workout; weekly target you choose
+
+Not yet built (and not faked): charts and trends, body metrics, XP/character. See [docs/TASKS.md](docs/TASKS.md). See [docs/TASKS.md](docs/TASKS.md).
 
 ## Develop
 

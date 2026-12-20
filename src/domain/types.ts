@@ -1,7 +1,8 @@
-// Core data model for Repbound Phase 1. See docs/DATA_MODEL.md.
-// Raw records only; derived data (PRs, XP) arrives in later phases.
+// Core data model for Repbound. See docs/DATA_MODEL.md.
+// Raw records only; derived data (PRs, calibration state, recommendations) is computed by src/domain/coach.
 
-export const SCHEMA_VERSION = 1;
+/** v2 (Phase 2) adds only optional fields, so v1 data and backups load unchanged. */
+export const SCHEMA_VERSION = 2;
 
 export type Unit = 'lb' | 'kg';
 
@@ -17,6 +18,8 @@ export interface Restriction {
   id: string;
   /** Exercise to avoid. Neutral record, never a diagnosis. */
   exerciseId?: string;
+  /** 'pain' when added automatically by a pain report during a workout. */
+  source?: 'user' | 'pain';
   /** Optional free-text body region or movement description entered by the user. */
   note?: string;
   createdAt: string;
@@ -33,6 +36,10 @@ export interface Profile {
   /** Typical session length in minutes, if the user chose one. */
   sessionMinutes?: number;
   restrictions: Restriction[];
+  /** Planned sessions per week the user chose, as a flexible range. Undefined until asked. */
+  weeklyTarget?: { min: number; max: number };
+  /** When the user last cleared a pain-flagged movement (exerciseId -> ISO time). Pain reports after this still exclude it. */
+  painReviews?: Record<string, string>;
 }
 
 export interface Settings {
@@ -93,6 +100,8 @@ export interface SetRecord {
   completed: boolean;
   completedAt?: string;
   rir?: RirBand;
+  /** The user couldn't finish this set as planned (ran out of reps or had to stop early). */
+  incomplete?: boolean;
   pain?: boolean;
   note?: string;
 }
@@ -109,6 +118,38 @@ export interface ExerciseInstance {
   /** Set when the user reports pain on this movement: no more sets are logged for it this session. */
   painStopped?: boolean;
   sets: SetRecord[];
+  /** Coach recommendation this instance was built from (absent for manually added exercises). */
+  coach?: InstanceAdvice;
+}
+
+/** Stored snapshot of the coach's advice so history shows what was recommended and why. */
+export interface InstanceAdvice {
+  rulesVersion: string;
+  action: string;
+  reasons: string[];
+  confidence: 'unverified' | 'calibrating' | 'established';
+  recommendedLoad?: { value: number; unit: Unit };
+  /** A larger available load the user may choose instead (labelled; never automatic). */
+  optionalLoad?: { value: number; unit: Unit };
+}
+
+export type SleepLevel = 'good' | 'okay' | 'poor';
+export type EnergyLevel = 'ready' | 'low' | 'very_low';
+export type SorenessLevel = 'none' | 'mild' | 'strong';
+
+/** Self-reported check before a session. Simple tiers only: no recovery score, no diagnosis. */
+export interface Readiness {
+  at: string;
+  skipped: boolean;
+  sleep?: SleepLevel;
+  energy?: EnergyLevel;
+  soreness?: SorenessLevel;
+  sorenessRegions?: MuscleGroup[];
+  pain?: boolean;
+  painRegions?: MuscleGroup[];
+  painExerciseIds?: string[];
+  /** User reported feeling unwell or worrying symptoms. The coach recommends stopping, never training. */
+  unwell?: boolean;
 }
 
 export interface RestTimer {
@@ -121,7 +162,7 @@ export interface RestTimer {
 export interface Session {
   id: string;
   title: string;
-  source: 'manual';
+  source: 'manual' | 'coach';
   status: SessionStatus;
   /** Local training date (YYYY-MM-DD) in `timezone` when the session started (or was created). */
   dateKey: string;
@@ -135,6 +176,22 @@ export interface Session {
   exercises: ExerciseInstance[];
   restTimer?: RestTimer | null;
   notes?: string;
+  /** Workout view the user last used. Both views edit the same session record. */
+  mode?: 'guided' | 'list';
+  readiness?: Readiness;
+  /** Plan metadata when the coach generated the session. */
+  plan?: SessionPlanMeta;
+}
+
+export interface SessionPlanMeta {
+  rulesVersion: string;
+  kind: 'standard' | 'short' | 'recovery' | 'return';
+  template: 'A' | 'B' | 'R';
+  minutesAvailable: number;
+  estimateMin: number;
+  reasons: string[];
+  /** Exercises dropped to fit the time budget (rest periods are never compressed). */
+  dropped: string[];
 }
 
 export interface AppData {

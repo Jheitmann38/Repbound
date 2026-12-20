@@ -1,7 +1,8 @@
 import type { AppData, EquipmentProfile, Profile, Session, Settings } from '../domain/types.ts';
 import { emptyAppData } from '../domain/defaults.ts';
 
-// Thin IndexedDB layer. Each write is its own transaction; replaceAll is a single atomic transaction.
+// Thin IndexedDB layer. Schema v2 (Phase 2) added only optional record fields, so DB_VERSION and stores are unchanged.
+// Each write is its own transaction; replaceAll is a single atomic transaction.
 
 const DB_NAME = 'repbound';
 const DB_VERSION = 1;
@@ -65,7 +66,8 @@ export async function loadAll(): Promise<AppData> {
     profile: profile ? { ...base.profile, ...profile } : base.profile,
     settings: settings ? { ...base.settings, ...settings } : base.settings,
     equipment,
-    sessions,
+    // v1 sessions predate the coach; they are manual by definition.
+    sessions: sessions.map((s) => (s.source ? s : { ...s, source: 'manual' as const })),
   };
 }
 

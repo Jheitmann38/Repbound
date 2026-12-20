@@ -46,6 +46,11 @@ test('first run: onboarding with equipment, autosaved', async () => {
   await page.getByRole('button', { name: 'Continue' }).click();
   await page.getByRole('radio', { name: '25m' }).click();
   await page.getByRole('button', { name: 'Continue' }).click();
+  await page.getByRole('heading', { name: 'Workouts per week' }).waitFor();
+  assert.ok(await page.getByRole('radio', { name: /^2–3/ }).getByLabel('recommended').isVisible(), 'beginner recommendation marked');
+  await page.getByRole('radio', { name: /^2–3/ }).click();
+  await page.getByText('Flexible: aim for 2').waitFor();
+  await page.getByRole('button', { name: 'Continue' }).click();
   await page.getByRole('button', { name: /Fixed dumbbell pairs/ }).click();
   await page.getByLabel('Fixed dumbbell weights').fill('8, 12, 6');
   await page.getByLabel('Fixed dumbbell weights').blur();
@@ -58,7 +63,7 @@ test('first run: onboarding with equipment, autosaved', async () => {
   assert.equal(await page.getByLabel('Fixed dumbbell weights').inputValue(), '6, 8, 12');
   await page.getByRole('button', { name: 'Continue' }).click();
   await page.getByRole('button', { name: 'Continue' }).click();
-  await page.getByRole('button', { name: 'Build first workout' }).click();
+  await page.getByRole('button', { name: 'Build my own' }).click();
   await page.getByRole('heading', { name: 'Build workout' }).waitFor();
 });
 
@@ -178,6 +183,88 @@ test('installed shell works offline after first load (Q17/PWA)', async () => {
   await page.getByRole('heading', { name: 'Progress' }).waitFor();
   await page.getByRole('link', { name: /Manual workout/ }).waitFor();
   await context.setOffline(false);
+});
+
+test('coach: check-in, recommended plan, guided logging with effort, list switch, reload, finish (Q06/Q16/Q17/Q25)', async () => {
+  await page.getByRole('navigation').getByRole('link', { name: 'Today', exact: true }).click();
+  const card = page.getByRole('region', { name: 'Recommended workout' });
+  await card.getByRole('radio', { name: '45' }).click();
+  await card.getByText(/About \d+ min/).waitFor();
+  // The curl was stopped for pain earlier, so the coach never plans it (Q06/Q25).
+  assert.ok(!(await card.textContent()).includes('Standing supinated dumbbell curl'));
+  await shot('11-today-coach');
+  await card.getByRole('button', { name: 'Start workout' }).click();
+  const sheet = page.getByRole('dialog', { name: 'Quick check-in' });
+  await page.waitForTimeout(300);
+  await shot('12-checkin');
+  await sheet.getByRole('button', { name: 'All good today' }).click();
+  await page.getByRole('heading', { name: /^Workout [AB]$/ }).waitFor();
+  await page.getByText('Why this plan').click();
+  await page.getByText(/^Workout A: /).waitFor();
+  assert.ok(!(await page.locator('main').textContent()).includes('Standing supinated dumbbell curl'));
+  await shot('13-plan-preview');
+  await page.getByRole('button', { name: 'Start workout' }).click();
+  await page.getByText(/^Exercise 1 of \d+$/).waitFor();
+  assert.equal(await page.getByRole('radio', { name: 'Guided' }).getAttribute('aria-checked'), 'true');
+  // Practice set → practice feedback → working sets → effort on the last set + "couldn't finish" icon.
+  await page.getByText(/^Practice set/).waitFor();
+  await page.evaluate(() => scrollTo(0, 0));
+  await shot('14-guided-practice');
+  await page.getByRole('button', { name: 'Complete set', exact: true }).click();
+  await page.getByRole('group', { name: 'How did the practice set feel?' }).getByRole('button', { name: 'Easy' }).click();
+  await page.getByRole('button', { name: 'Next set' }).click();
+  const first = (await page.locator('.guided-card .ex-title').textContent()).trim();
+  let guard = 0;
+  while (guard++ < 6 && (await page.getByRole('group', { name: 'Reps left in the tank on the last set' }).count()) === 0) {
+    await page.getByRole('button', { name: 'Complete set', exact: true }).click();
+  }
+  const effort = page.getByRole('group', { name: 'Reps left in the tank on the last set' });
+  await effort.getByRole('button', { name: '2 to 3 reps left' }).click();
+  await effort.getByRole('button', { name: "Couldn't finish this set" }).click();
+  assert.equal(await effort.getByRole('button', { name: "Couldn't finish this set" }).getAttribute('aria-pressed'), 'true');
+  await shot('15-guided-effort');
+  await noHorizontalOverflow('guided 390');
+  await page.getByRole('button', { name: /^Next: / }).click();
+  await page.getByText(/^Exercise 2 of \d+$/).waitFor();
+  // Switch to list: same sets, same completion (Q16).
+  await page.getByRole('radio', { name: 'List' }).click();
+  const region = page.getByRole('region', { name: first });
+  const doneCount = await region.getByRole('button', { name: /done\. Tap to undo/ }).count();
+  assert.ok(doneCount >= 2, `logged sets visible in list (${doneCount})`);
+  assert.equal(await region.getByRole('button', { name: "Couldn't finish this set" }).getAttribute('aria-pressed'), 'true');
+  await shot('16-list-same-session');
+  await page.getByRole('radio', { name: 'Guided' }).click();
+  await page.getByText(/^Exercise 2 of \d+$/).waitFor();
+  await page.waitForTimeout(300); // let the view-mode write land before the simulated app kill
+  await page.reload();
+  await page.getByText(/^Exercise 2 of \d+$/).waitFor(); // resumes where you left off (Q17)
+  await page.getByRole('button', { name: 'Finish' }).click();
+  await page.getByRole('button', { name: /Ended early/ }).click();
+  await page.getByRole('heading', { name: 'Next time' }).waitFor();
+  await shot('17-finish-next-time');
+  await page.getByRole('navigation').getByRole('link', { name: 'Settings', exact: true }).click();
+  await page.getByText('pain reported in a workout').waitFor();
+});
+
+test('coach: 10 minutes offers short/recovery; very low energy gives recovery; unwell means rest (Q07/Q09)', async () => {
+  await page.getByRole('navigation').getByRole('link', { name: 'Today', exact: true }).click();
+  const card = page.getByRole('region', { name: 'Recommended workout' });
+  await card.getByRole('radio', { name: '10' }).click();
+  await card.getByRole('button', { name: 'Start short workout' }).waitFor();
+  await card.getByText("there's nothing to make up").waitFor();
+  await card.getByRole('button', { name: 'Start short workout' }).click();
+  let sheet = page.getByRole('dialog', { name: 'Quick check-in' });
+  await sheet.getByRole('checkbox', { name: /unwell/ }).check();
+  await sheet.getByRole('button', { name: 'Build my workout' }).click();
+  await page.getByRole('dialog', { name: 'Rest today' }).getByRole('button', { name: 'OK' }).click();
+  await card.getByRole('button', { name: 'Start short workout' }).click();
+  sheet = page.getByRole('dialog', { name: 'Quick check-in' });
+  await sheet.getByRole('radio', { name: 'Very low' }).click();
+  await sheet.getByRole('button', { name: 'Build my workout' }).click();
+  await page.getByRole('heading', { name: 'Recovery session' }).waitFor();
+  await shot('18-recovery');
+  await page.getByRole('button', { name: 'Discard draft' }).click();
+  await page.getByRole('dialog', { name: 'Discard this draft?' }).getByRole('button', { name: 'Discard' }).click();
 });
 
 test('light theme, 320px width, no overflow (Q21 partial)', async () => {

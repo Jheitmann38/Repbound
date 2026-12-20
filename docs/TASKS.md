@@ -15,40 +15,47 @@
 - [x] Backup export (share sheet / download), validated import with preview, atomic replace, delete all, persistent storage request
 - [x] Tests: unit + e2e + privacy audit
 
-## Phase 2: Coaching engine & guided training (next)
-- [ ] Versioned, pure, explainable coach (reason codes, rule version, inputs) per spec §6
-- [ ] Readiness sheet (sleep/energy/soreness/pain) at session start; skipped = conservative
-- [ ] Beginner calibration (practice set feedback, confidence states)
-- [ ] Session planner: patterns over the week, time budget with honest estimates, drop accessories not rest
-- [ ] Double progression table (§6.3) incl. load-jump guardrail, max-load and plateau rules
-- [ ] Bodyweight/unilateral/band/time progression (§6.4); rescheduling/missed days/breaks (§6.5)
-- [ ] Guided mode sharing the same session state as list mode (Q16)
-- [ ] RIR/effort capture where needed; PR computation (comparable sets only)
-- [ ] Tests: Q01–Q14, Q16–Q17, Q20, Q23, Q25–Q26
+## Phase 2: Coaching engine & guided training ✅ (v0.2.0)
+- [x] Versioned, pure, explainable coach (reason codes, rule version, inputs) per spec §6
+- [x] Readiness sheet (sleep/energy/soreness/pain/unwell) at session start; one-tap "All good"; skipped = conservative
+- [x] Beginner calibration (practice set feedback, confidence states)
+- [x] Session planner: A/B full-body patterns, priority groups, time budget with honest estimates, drop accessories not rest
+- [x] Double progression table (§6.3) incl. load-jump guardrail, max-load and plateau rules
+- [x] Bodyweight/unilateral/band/time progression (§6.4); rescheduling/missed days/breaks (§6.5)
+- [x] Guided mode sharing the same session state as list mode (Q16)
+- [x] Effort capture on the last set + "couldn't finish" flag; PR computation (comparable sets only)
+- [x] Weekly target chosen by the user with experience-based recommendation
+- [x] Tests: Q01–Q14, Q16–Q17, Q20, Q23, Q25–Q26
 
-## Phase 3: Character & progress
+## Phase 3: Character & progress (next)
 - [ ] Idempotent XP ledger, levels/ranks, quests, achievements, symbolic avatar/cosmetics (§8)
 - [ ] Progress dashboard: PRs, consistency, optional body weight/BIA estimates with source labels (§9)
 
 ## Phase 4: QA & release candidate
 - [ ] Full Q01–Q26 audit, real-iPhone beta script, release notes
 
-## QA status (Phase 1 scope)
+## QA status (through Phase 2)
 | ID | Status |
 |---|---|
-| Q01 | ✅ unit: unsure increments add no loads |
-| Q05 | ✅ unit (partial save) + e2e (reload restore) |
-| Q06 | ✅ unit + e2e (pain stop); XP n/a until Phase 3 |
-| Q10 | ✅ unit + e2e (equipment filter) |
-| Q11 | ✅ separate IDs; history keyed by exercise ID |
-| Q13 | ✅ storage of separate sides (progression in Phase 2) |
+| Q01 | ✅ unit: calibration from lightest listed load; unsure adjustables add no loads; plans use listed loads only |
+| Q02–Q04 | ✅ unit: 15→16 lb with low-end reps; 15→20 held with labelled option; RIR 0 / unknown / unfinished → hold |
+| Q05 | ✅ unit (no progression from 2 of 3 sets; guided resumes at the open set) + e2e (reload restore) |
+| Q06 | ✅ unit (excluded until cleared) + e2e (pain stop, coach omits it, Settings entry); XP n/a until Phase 3 |
+| Q07–Q09 | ✅ unit + e2e: recovery/soreness/unwell tiers; no make-up volume; 2-week return; 10-minute short plan with honest estimate |
+| Q10 | ✅ unit (planner never uses missing equipment) + e2e (picker filter) |
+| Q11 | ✅ unit: hammer curl history doesn't feed curl progression or PRs |
+| Q12 | ✅ unit: setup kept, no max or automatic harder variant |
+| Q13 | ✅ unit: weaker side drives progression; PRs per side, never combined |
+| Q14 | ✅ unit (structural): coach has no body-metric input; extra fields don't change plans |
+| Q16 | ✅ unit + e2e: guided ↔ list keep set IDs, completion, timer |
 | Q17 | ✅ e2e reload/offline; timer from stored end time |
 | Q18 | ✅ unit (9 malformed cases) + e2e round-trip |
-| Q19 | ◐ cache versioning + user-gated update implemented; upgrade path not yet exercised across two real versions |
-| Q20 | ✅ unit: canonical load preserved |
+| Q19 | ◐ v1→v2 data/backup migration unit-tested; user-gated SW update first exercised by this 0.1.0→0.2.0 release (verify on iPhone) |
+| Q20 | ✅ unit: canonical load preserved; lb history stays lb under kg display; guardrail in kg |
 | Q21 | ◐ e2e 320/390 px dark/light, no overflow; full accessibility audit in Phase 4 |
 | Q22 | ✅ privacy audit + e2e no off-origin requests |
-| Q23 | ◐ date keys/DST unit-tested; weekly consistency/XP in later phases |
-| Q24 | ◐ owner-verified on iPhone: install, reopen, timer, offline, export; restore on device pending |
-| Q26 | ✅ every onboarding field skippable; app usable |
-| Others | Phase 2–3 |
+| Q23 | ✅ unit: training days by local date key across DST/midnight; XP in Phase 3 |
+| Q24 | ◐ owner-verified Phase 1 on iPhone; Phase 2 device check and restore on device pending |
+| Q25 | ✅ unit + e2e: restricted/pain movements never recommended or offered as substitutes |
+| Q26 | ✅ unit (no inputs → bodyweight calibration plan) + e2e (skippable fields) |
+| Q15 | Phase 3 (XP idempotence); PR logic already idempotent (unit) |

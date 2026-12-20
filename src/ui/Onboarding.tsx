@@ -6,8 +6,9 @@ import { EXERCISES, MUSCLE_LABEL } from '../domain/exercises.ts';
 import { nowIso, uid } from '../domain/util.ts';
 import { Chips, go, Segmented } from './common.tsx';
 import { EquipmentEditor } from './EquipmentEditor.tsx';
+import { WeeklyTargetPicker } from './Coach.tsx';
 
-const STEPS = ['welcome', 'experience', 'goals', 'time', 'equipment', 'avoid', 'done'] as const;
+const STEPS = ['welcome', 'experience', 'goals', 'time', 'week', 'equipment', 'avoid', 'done'] as const;
 
 export function Onboarding() {
   const { data, updateProfile, updateSettings, saveEquipment } = useStore();
@@ -104,6 +105,13 @@ export function Onboarding() {
             <Segmented label="Units" value={data.settings.unit} onChange={(unit) => void updateSettings({ unit })} options={[{ id: 'lb', label: 'Pounds (lb)' }, { id: 'kg', label: 'Kilograms (kg)' }]} />
           </>
         )}
+        {name === 'week' && (
+          <>
+            <h1 id="ob-title">Workouts per week</h1>
+            <p>How many sessions would you like to aim for? Any day works; there's no penalty for rest or missed days. ★ marks the recommendation for your experience.</p>
+            <WeeklyTargetPicker />
+          </>
+        )}
         {name === 'equipment' && (
           <>
             <h1 id="ob-title">Your equipment</h1>
@@ -140,18 +148,18 @@ export function Onboarding() {
         {name === 'done' && (
           <>
             <h1 id="ob-title" className="display">You're set.</h1>
-            <p>Build a workout from the exercise library and log it set by set. The adaptive coach and RPG progression arrive in later updates. Until then, you choose the plan.</p>
+            <p>Your coach plans each session from your equipment, check-in and history, and explains every recommendation. You can always edit the plan or build your own. RPG progression arrives in a later update.</p>
           </>
         )}
       </div>
       <footer className="ob-foot">
         {name === 'done' ? (
           <>
-            <button className="btn ghost" onClick={() => finish('today')}>
-              Later
+            <button className="btn ghost" onClick={() => finish('train')}>
+              Build my own
             </button>
-            <button className="btn primary" onClick={() => finish('train')}>
-              Build first workout
+            <button className="btn primary" onClick={() => finish('today')}>
+              See today's workout
             </button>
           </>
         ) : (

@@ -248,3 +248,38 @@ select.text { appearance: none; background-image: linear-gradient(45deg, transpa
   .num { width: 4em; }
   .rest-bar .btn.sm { padding: 0 8px; }
 }
+
+/* ---------- Phase 2: coach, readiness, effort, guided ---------- */
+.center { text-align: center; }
+.rec-dot { color: var(--gold-2); }
+.why summary, .coach-note summary { cursor: pointer; color: var(--muted); font-size: 0.85rem; min-height: 32px; }
+.why { margin-bottom: 10px; }
+.why ul { margin: 6px 0; padding-left: 1.2em; display: grid; gap: 4px; font-size: 0.88rem; }
+.coach-note { display: grid; gap: 6px; font-size: 0.88rem; border-left: 3px solid var(--gold); padding: 4px 0 4px 10px; }
+.coach-note ul { margin: 4px 0 0; padding-left: 1.2em; display: grid; gap: 4px; color: var(--muted); }
+.coach-note .btn { justify-self: start; }
+.conf { display: inline-block; font-size: 0.7rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; margin-right: 4px; color: var(--muted); }
+.conf.c-established { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 50%, var(--line)); }
+.conf.c-calibrating { color: var(--gold-2); border-color: color-mix(in srgb, var(--gold) 50%, var(--line)); }
+.effort { display: grid; gap: 6px; padding: 6px 0 8px 48px; }
+.effort-chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.effort .chip { min-height: 40px; }
+.num-chip { min-width: 48px; font-variant-numeric: tabular-nums; }
+.incomplete-btn { border: 1px solid var(--line); background: var(--bg-2); color: var(--muted); }
+.incomplete-btn.on { color: var(--warn); border-color: var(--warn); background: color-mix(in srgb, var(--warn) 14%, var(--card)); }
+.readiness legend { margin-bottom: 4px; }
+.guided-pos { color: var(--muted); font-weight: 650; font-size: 0.9rem; }
+.guided-card .ex-title { font-size: 1.35rem; font-family: var(--display); }
+.guided-card.stopped { border-color: color-mix(in srgb, var(--warn) 45%, var(--line)); }
+.guided-set { display: grid; gap: 10px; border-top: 1px solid var(--line); padding-top: 10px; }
+.guided-set .effort { padding-left: 0; }
+.guided-fields { display: flex; flex-wrap: wrap; gap: 14px; align-items: end; }
+.big-field { display: grid; gap: 4px; }
+.big-field > span:first-child { color: var(--muted); font-size: 0.82rem; }
+.big-field small { color: var(--muted); }
+.num.big { width: 5.2em; min-height: 56px; font-size: 1.6rem; border-radius: 12px; }
+.guided-map { list-style: none; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.guided-map .chip small { color: var(--muted); margin-left: 4px; font-variant-numeric: tabular-nums; }
+.next-list { list-style: none; padding: 0 !important; }
+.next-list small { display: block; }
+.stat-num small { font-size: 0.6em; color: var(--muted); font-weight: 650; }

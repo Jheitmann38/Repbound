@@ -79,7 +79,7 @@ export function addSet(s: Session, instanceId: string, side?: Side): Session {
     const def = getExercise(e.exerciseId);
     const sides: (Side | undefined)[] = def?.unilateral && !side ? ['left', 'right'] : [side];
     const added = sides.map((sd) => {
-      const prev = [...e.sets].reverse().find((x) => x.side === sd && x.type !== 'warmup');
+      const prev = [...e.sets].reverse().find((x) => x.side === sd && x.type === 'working') ?? [...e.sets].reverse().find((x) => x.side === sd && x.type !== 'warmup');
       const base: SetRecord = { id: uid(), type: 'working', convention: def?.convention ?? 'none', completed: false };
       if (sd) base.side = sd;
       if (prev?.load) base.load = { ...prev.load };
@@ -220,7 +220,7 @@ export function repeatAsDraft(src: Session, timeZone: string, now = new Date()):
   const draft = createDraft({ title: src.title, timeZone, now, ...(src.equipmentProfileId ? { equipmentProfileId: src.equipmentProfileId } : {}) });
   draft.exercises = src.exercises
     .filter((e) => !e.painStopped)
-    .map((e) => ({
+    .map(({ coach: _advice, ...e }) => ({
       ...e,
       id: uid(),
       painStopped: false,
@@ -234,4 +234,70 @@ export function repeatAsDraft(src: Session, timeZone: string, now = new Date()):
 
 export function activeSession(sessions: Session[]): Session | undefined {
   return sessions.find((s) => s.status === 'in_progress');
+}
+
+// ------------------------------------------------------------------ Phase 2 helpers (shared by guided and list views)
+
+/** The set that gets the optional effort question: the last working set of the movement. */
+export function effortSet(inst: ExerciseInstance): SetRecord | undefined {
+  const w = inst.sets.filter((x) => x.type === 'working');
+  return w[w.length - 1];
+}
+
+/** Where guided mode should be: the first open set of the first movement that isn't pain-stopped. */
+export function guidedPosition(s: Session): { index: number; setId?: string } {
+  for (let i = 0; i < s.exercises.length; i++) {
+    const e = s.exercises[i]!;
+    if (e.painStopped) continue;
+    const open = e.sets.find((x) => !x.completed);
+    if (open) return { index: i, setId: open.id };
+  }
+  return { index: Math.max(0, s.exercises.length - 1) };
+}
+
+/** Applies a load to every open set of one movement (e.g. the user picks the heavier option). Logged sets are untouched. */
+export function setOpenLoads(s: Session, instanceId: string, load: { value: number; unit: 'lb' | 'kg' }, onlyType?: SetRecord['type']): Session {
+  return mapInstance(s, instanceId, (e) => ({
+    ...e,
+    sets: e.sets.map((x) => (x.completed || (onlyType && x.type !== onlyType) ? x : { ...x, load: { ...load } })),
+  }));
+}
+
+/**
+ * Swaps a movement for another. If sets were already logged, those stay with the original movement
+ * and only its open sets are removed; the substitute is inserted right after it.
+ */
+export function swapExercise(s: Session, instanceId: string, newExerciseId: string, replacement?: ExerciseInstance): Session {
+  const def = getExercise(newExerciseId);
+  const i = s.exercises.findIndex((e) => e.id === instanceId);
+  if (!def || i < 0) return s;
+  const old = s.exercises[i]!;
+  const fresh = replacement ?? makeInstance(def, old.targetSets);
+  const list = [...s.exercises];
+  if (old.sets.some((x) => x.completed)) {
+    list[i] = { ...old, sets: old.sets.filter((x) => x.completed) };
+    list.splice(i + 1, 0, fresh);
+  } else list[i] = fresh;
+  return touch({ ...s, exercises: list });
+}
+
+export function setMode(s: Session, mode: 'guided' | 'list'): Session {
+  return s.mode === mode ? s : touch({ ...s, mode });
+}
+
+/** Sets the number of working sets (per side for unilateral), copying values forward and never removing logged sets. */
+export function setWorkingSets(s: Session, instanceId: string, n: number): Session {
+  const inst = s.exercises.find((e) => e.id === instanceId);
+  if (!inst || n < 1) return s;
+  const def = getExercise(inst.exerciseId);
+  const perSide = (sets: SetRecord[]) => sets.filter((x) => x.type === 'working' && (!def?.unilateral || x.side === 'left')).length;
+  let next = s;
+  let guard = 0;
+  while (perSide(next.exercises.find((e) => e.id === instanceId)!.sets) < n && guard++ < 20) next = addSet(next, instanceId);
+  while (perSide(next.exercises.find((e) => e.id === instanceId)!.sets) > n && guard++ < 40) {
+    const before = next.exercises.find((e) => e.id === instanceId)!.sets.length;
+    next = removeLastOpenSet(next, instanceId);
+    if (next.exercises.find((e) => e.id === instanceId)!.sets.length === before) break; // only logged sets left
+  }
+  return mapInstance(next, instanceId, (e) => ({ ...e, targetSets: perSide(e.sets) }));
 }

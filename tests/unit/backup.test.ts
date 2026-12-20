@@ -25,7 +25,32 @@ test('Q18: valid backup round-trips exactly, including an in-progress session an
   if (!r.ok) return;
   assert.deepEqual(r.backup.data, d);
   assert.deepEqual(r.counts, { sessions: 2, sets: 1 + 2, equipmentProfiles: 1, inProgress: 1 });
-  assert.equal(r.backup.schemaVersion, 1);
+  assert.equal(r.backup.schemaVersion, 2);
+});
+
+test('Q19: a v1 (Phase 1) backup still imports and is migrated to v2 without changing raw values', () => {
+  const d = withSessions();
+  const v1 = { ...makeBackup(d, '0.1.0'), schemaVersion: 1 };
+  for (const s of v1.data.sessions) delete (s as { source?: string }).source;
+  const r = parseBackup(JSON.stringify(v1));
+  assert.ok(r.ok, r.ok ? '' : r.errors.join('; '));
+  if (!r.ok) return;
+  assert.equal(r.backup.schemaVersion, 2);
+  assert.ok(r.backup.data.sessions.every((s) => s.source === 'manual'));
+  assert.deepEqual(r.backup.data.sessions.map((s) => s.exercises), d.sessions.map((s) => s.exercises));
+});
+
+test('Phase 2 fields round-trip; invalid effort values are rejected', () => {
+  const d = withSessions();
+  d.profile.weeklyTarget = { min: 2, max: 3 };
+  d.sessions[1] = { ...d.sessions[1]!, source: 'coach', mode: 'guided', readiness: { at: '2026-01-01T00:00:00Z', skipped: false, sleep: 'okay', energy: 'ready', soreness: 'mild', pain: false } };
+  d.sessions[0]!.exercises[0]!.sets[0]!.rir = '2-3';
+  const r = parseBackup(serializeBackup(makeBackup(d, '0.2.0')));
+  assert.ok(r.ok);
+  if (r.ok) assert.deepEqual(r.backup.data, d);
+  const bad = JSON.parse(serializeBackup(makeBackup(d, '0.2.0')));
+  bad.data.sessions[0].exercises[0].sets[0].rir = 'easy';
+  assert.equal(parseBackup(JSON.stringify(bad)).ok, false);
 });
 
 test('Q18: malformed inputs are rejected with reasons and never partially accepted', () => {

@@ -3,10 +3,10 @@
 | Command | What it covers |
 |---|---|
 | `npm run typecheck` | Strict TypeScript over `src/` and `tests/unit` |
-| `npm test` | 23 unit tests: exercise library integrity, equipment filtering and known loads, units, time zone/DST dates, rest timer math, session operations (unilateral, partial, pain stop, previous performance, repeat), backup round-trip and 9 malformed cases |
+| `npm test` | 57 unit tests. Phase 2: coach readiness tiers, calibration, double progression and guardrail, bodyweight/band/time/unilateral, plateau, breaks, time budget, equipment/restriction/pain filters, guided/list shared state, units, DST, PRs, v1→v2 migration. Phase 1: exercise library integrity, equipment filtering and known loads, units, time zone/DST dates, rest timer math, session operations (unilateral, partial, pain stop, previous performance, repeat), backup round-trip and 9 malformed cases |
 | `npm run build` | Production bundle into `dist/` |
 | `npm run audit:privacy` | No external resources, network APIs, trackers or secrets; CSP present |
-| `npm run test:e2e` | 9 Playwright scenarios in **headless Chromium** at 390×844 (and 320 px): onboarding + reload persistence, equipment filtering, logging, rest timer, reload restore, pain stop, finish/history, export → malformed import → valid restore, offline reload via service worker, light theme / no horizontal overflow, no off-origin requests |
+| `npm run test:e2e` | 11 Playwright scenarios (Phase 2 adds check-in → plan → guided practice set, effort and flag → list switch → reload → finish with Next time; 10-minute short/recovery/unwell). Phase 1: in **headless Chromium** at 390×844 (and 320 px): onboarding + reload persistence, equipment filtering, logging, rest timer, reload restore, pain stop, finish/history, export → malformed import → valid restore, offline reload via service worker, light theme / no horizontal overflow, no off-origin requests |
 
 `npm run check` runs all of them. Screenshots land in `test-results/` (git-ignored).
 
@@ -21,3 +21,11 @@
 6. Delete a workout → Import that backup → preview → Replace → the workout is back.
 7. Settings → Request persistent storage → note the message.
 8. Rotate, use Dynamic Type / larger text, check nothing is clipped under the notch or home indicator.
+
+## Phase 2 iPhone beta script (manual)
+1. Open the installed app. If "An update is ready" shows, tap **Update now**. Settings → About should show 0.2.0.
+2. Today → pick your time → **Start workout** → **All good today**. Check the plan uses only your equipment and the weights you listed. Open **Why this plan**.
+3. **Start workout** (opens in Guided). Do the practice set, say how it felt, finish the movement, answer **Reps left?** on the last set; try the flag icon.
+4. Switch to **List** mid-workout: the same sets are done. Switch back. Swipe the app closed and reopen: it resumes.
+5. **Report pain** on one movement → it stops; Settings → Movements to avoid shows it. Finish → check **Next time** and any records.
+6. Next session: confirm the other workout (A/B) and that weights only went up where you had reps to spare.

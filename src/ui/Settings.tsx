@@ -9,6 +9,8 @@ import type { EquipmentProfile } from '../domain/types.ts';
 import { APP_VERSION } from '../version.ts';
 import { Card, Confirm, go, Icon, NumField, Screen, Segmented } from './common.tsx';
 import { EquipmentEditor } from './EquipmentEditor.tsx';
+import { WeeklyTargetPicker } from './Coach.tsx';
+import { painFlagged, RULES_VERSION } from '../domain/coach/index.ts';
 
 export function SettingsScreen() {
   const { data, updateSettings, setActiveEquipment, saveEquipment } = useStore();
@@ -31,6 +33,10 @@ export function SettingsScreen() {
             <span>Reduce motion</span>
             <input type="checkbox" checked={st.reduceMotion} onChange={(e) => void updateSettings({ reduceMotion: e.target.checked })} />
           </label>
+          <div className="field">
+            <span>Workouts per week</span>
+            <WeeklyTargetPicker />
+          </div>
           <label className="setting">
             <span>Default rest (seconds)</span>
             <NumField label="Default rest seconds" value={st.defaultRestSec} className="tiny" onCommit={(v) => v !== undefined && void updateSettings({ defaultRestSec: v })} />
@@ -79,11 +85,13 @@ export function SettingsScreen() {
 
         <Card>
           <h2>About, evidence and limitations</h2>
-          <p className="muted">Repbound {APP_VERSION} · Phase 1 (manual logging)</p>
+          <p className="muted">Repbound {APP_VERSION} · Phase 2 (coach and guided training) · rules {RULES_VERSION}</p>
           <ul className="small-list">
             <li>Not a medical device or a substitute for professional assessment. Stop any movement that causes pain.</li>
             <li>Exercise instructions are original draft text pending expert review.</li>
-            <li>The adaptive coach, guided mode, PRs and RPG progression are not built yet. Nothing shown is a simulated recommendation.</li>
+            <li>The coach uses simple, conservative rules (not a prescription). Every suggestion shows why, and you can change anything. It never estimates a max, guesses weights you haven't listed, or trains through pain.</li>
+            <li>Effort and form are self-reported. Nothing is measured by the camera or sensors.</li>
+            <li>RPG progression, charts and body metrics are not built yet.</li>
             <li>All data stays on this device. The app makes no network requests with your data and has no analytics.</li>
             <li>Browsers (especially iOS Safari) can clear website storage. Export backups to Files regularly.</li>
             <li>Background timers, notifications and vibration aren't guaranteed on iPhone. The rest timer recalculates from the clock when you return.</li>
@@ -99,24 +107,48 @@ function Restrictions() {
   const { data, updateProfile } = useStore();
   const [adding, setAdding] = useState('');
   const list = data.profile.restrictions;
+  // Movements stopped for pain in a workout (e.g. before this update) that have no entry yet.
+  const flagged = EXERCISES.filter((e) => !list.some((r) => r.exerciseId === e.id) && painFlagged(data.sessions, data.profile, e.id));
+  const clear = (exerciseId?: string, restrictionId?: string) =>
+    void updateProfile((p) => ({
+      ...p,
+      restrictions: restrictionId ? p.restrictions.filter((x) => x.id !== restrictionId) : p.restrictions,
+      // Clearing records the review time, so the coach may plan it again (a new pain report flags it again).
+      ...(exerciseId ? { painReviews: { ...(p.painReviews ?? {}), [exerciseId]: nowIso() } } : {}),
+    }));
   return (
     <Card>
       <h2>Movements to avoid</h2>
       <p className="hint">You'll be warned before adding these, with safe alternatives. This is a neutral note, not a diagnosis.</p>
-      {list.length === 0 ? (
+      {list.length === 0 && flagged.length === 0 ? (
         <p className="muted">None.</p>
       ) : (
         <ul className="small-list">
           {list.map((r) => (
             <li key={r.id} className="row between">
-              <span>{r.exerciseId ? getExercise(r.exerciseId)?.name ?? r.exerciseId : r.note}</span>
-              <button className="icon-btn sm" aria-label="Remove" onClick={() => void updateProfile((p) => ({ ...p, restrictions: p.restrictions.filter((x) => x.id !== r.id) }))}>
+              <span>
+                {r.exerciseId ? getExercise(r.exerciseId)?.name ?? r.exerciseId : r.note}
+                {r.source === 'pain' && <small className="muted"> · pain reported in a workout</small>}
+              </span>
+              <button className="icon-btn sm" aria-label={`Remove ${r.exerciseId ? getExercise(r.exerciseId)?.name ?? '' : 'entry'}`} onClick={() => clear(r.exerciseId, r.id)}>
+                <Icon name="x" size={16} />
+              </button>
+            </li>
+          ))}
+          {flagged.map((e) => (
+            <li key={e.id} className="row between">
+              <span>
+                {e.name}
+                <small className="muted"> · stopped for pain, left out of plans</small>
+              </span>
+              <button className="icon-btn sm" aria-label={`Clear pain flag for ${e.name}`} onClick={() => clear(e.id)}>
                 <Icon name="x" size={16} />
               </button>
             </li>
           ))}
         </ul>
       )}
+      <p className="hint">Only clear a pain-flagged movement once it's comfortable again or a professional has reviewed it.</p>
       <div className="row gap">
         <select className="text grow" aria-label="Movement to avoid" value={adding} onChange={(e) => setAdding(e.target.value)}>
           <option value="">Choose a movement…</option>

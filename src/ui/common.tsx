@@ -34,6 +34,10 @@ const PATHS: Record<string, ReactNode> = {
   back: <path d="M15 18l-6-6 6-6" />,
   chevron: <path d="M9 6l6 6-6 6" />,
   alert: <><path d="M12 3l10 18H2z" /><path d="M12 10v4M12 17h.01" /></>,
+  flag: <><path d="M5 21V4" /><path d="M5 4h11l-2 4 2 4H5" /></>,
+  swap: <><path d="M7 4L3 8l4 4" /><path d="M3 8h14" /><path d="M17 20l4-4-4-4" /><path d="M21 16H7" /></>,
+  next: <path d="M9 6l6 6-6 6" />,
+  prev: <path d="M15 18l-6-6 6-6" />,
   timer: <><circle cx="12" cy="13" r="8" /><path d="M12 9v4l2.5 2.5M9 2h6" /></>,
 };
 
