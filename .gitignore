@@ -1,0 +1,9 @@
+node_modules/
+dist/
+test-results/
+*.log
+.DS_Store
+# Never commit real user data
+*.repbound-backup.json
+repbound-backup-*.json
+backups/

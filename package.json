@@ -1,0 +1,30 @@
+{
+  "name": "repbound",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Original mobile-first strength-training PWA with RPG progression. Local-first; no backend.",
+  "type": "module",
+  "license": "UNLICENSED",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "node --import tsx --test tests/unit/*.test.ts",
+    "test:e2e": "node --test tests/e2e/app.test.mjs",
+    "audit:privacy": "node scripts/audit.mjs",
+    "check": "npm run typecheck && npm test && npm run build && npm run audit:privacy && npm run test:e2e",
+    "serve": "node scripts/serve.mjs"
+  },
+  "dependencies": {
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "esbuild": "^0.28.0",
+    "playwright": "^1.63.0",
+    "tsx": "^4.20.0",
+    "typescript": "^6.0.0"
+  }
+}

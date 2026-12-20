@@ -1,0 +1,358 @@
+import { useEffect, useRef, useState } from 'react';
+import { useStore } from '../data/store.tsx';
+import { requestPersistence, storageEstimate } from '../data/db.ts';
+import { backupFileName, makeBackup, parseBackup, serializeBackup, type BackupFile, type BackupCounts } from '../domain/backup.ts';
+import { emptyEquipmentProfile } from '../domain/defaults.ts';
+import { EXERCISES, getExercise } from '../domain/exercises.ts';
+import { nowIso, uid } from '../domain/util.ts';
+import type { EquipmentProfile } from '../domain/types.ts';
+import { APP_VERSION } from '../version.ts';
+import { Card, Confirm, go, Icon, NumField, Screen, Segmented } from './common.tsx';
+import { EquipmentEditor } from './EquipmentEditor.tsx';
+
+export function SettingsScreen() {
+  const { data, updateSettings, setActiveEquipment, saveEquipment } = useStore();
+  const st = data.settings;
+  return (
+    <Screen title="Settings">
+      <div className="stack">
+        <Card>
+          <h2>Preferences</h2>
+          <div className="setting">
+            <span>Units</span>
+            <Segmented label="Units" value={st.unit} onChange={(unit) => void updateSettings({ unit })} options={[{ id: 'lb', label: 'lb' }, { id: 'kg', label: 'kg' }]} />
+          </div>
+          <p className="hint">Changing units changes how loads are shown. Logged weights and equipment are never rewritten.</p>
+          <div className="setting">
+            <span>Theme</span>
+            <Segmented label="Theme" value={st.theme} onChange={(theme) => void updateSettings({ theme })} options={[{ id: 'dark', label: 'Dark' }, { id: 'light', label: 'Light' }]} />
+          </div>
+          <label className="setting check">
+            <span>Reduce motion</span>
+            <input type="checkbox" checked={st.reduceMotion} onChange={(e) => void updateSettings({ reduceMotion: e.target.checked })} />
+          </label>
+          <label className="setting">
+            <span>Default rest (seconds)</span>
+            <NumField label="Default rest seconds" value={st.defaultRestSec} className="tiny" onCommit={(v) => v !== undefined && void updateSettings({ defaultRestSec: v })} />
+          </label>
+        </Card>
+
+        <Card>
+          <h2>Equipment profiles</h2>
+          <ul className="history">
+            {data.equipment.map((e) => (
+              <li key={e.id} className="history-item">
+                <a href={`#/settings/equipment/${e.id}`} className="grow">
+                  <strong>{e.name}</strong>
+                  <small>{e.items.length} items{e.active ? ' · active' : ''}</small>
+                </a>
+                {!e.active && (
+                  <button className="btn ghost sm" onClick={() => void setActiveEquipment(e.id)}>
+                    Use
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+          <div className="row gap">
+            <button
+              className="btn ghost sm"
+              onClick={() => {
+                const p = { ...emptyEquipmentProfile(data.equipment.length ? 'Gym' : 'Home', data.equipment.length ? 'gym' : 'home'), active: data.equipment.length === 0 };
+                void saveEquipment(p).then(() => go(`settings/equipment/${p.id}`));
+              }}
+            >
+              <Icon name="plus" size={16} /> Add profile
+            </button>
+          </div>
+        </Card>
+
+        <Restrictions />
+        <BackupCard />
+
+        <Card>
+          <h2>Setup</h2>
+          <button className="btn ghost sm" onClick={() => go('onboarding')}>
+            Review setup answers
+          </button>
+        </Card>
+
+        <Card>
+          <h2>About, evidence and limitations</h2>
+          <p className="muted">Repbound {APP_VERSION} · Phase 1 (manual logging)</p>
+          <ul className="small-list">
+            <li>Not a medical device or a substitute for professional assessment. Stop any movement that causes pain.</li>
+            <li>Exercise instructions are original draft text pending expert review.</li>
+            <li>The adaptive coach, guided mode, PRs and RPG progression are not built yet. Nothing shown is a simulated recommendation.</li>
+            <li>All data stays on this device. The app makes no network requests with your data and has no analytics.</li>
+            <li>Browsers (especially iOS Safari) can clear website storage. Export backups to Files regularly.</li>
+            <li>Background timers, notifications and vibration aren't guaranteed on iPhone. The rest timer recalculates from the clock when you return.</li>
+          </ul>
+        </Card>
+        <DangerZone />
+      </div>
+    </Screen>
+  );
+}
+
+function Restrictions() {
+  const { data, updateProfile } = useStore();
+  const [adding, setAdding] = useState('');
+  const list = data.profile.restrictions;
+  return (
+    <Card>
+      <h2>Movements to avoid</h2>
+      <p className="hint">You'll be warned before adding these, with safe alternatives. This is a neutral note, not a diagnosis.</p>
+      {list.length === 0 ? (
+        <p className="muted">None.</p>
+      ) : (
+        <ul className="small-list">
+          {list.map((r) => (
+            <li key={r.id} className="row between">
+              <span>{r.exerciseId ? getExercise(r.exerciseId)?.name ?? r.exerciseId : r.note}</span>
+              <button className="icon-btn sm" aria-label="Remove" onClick={() => void updateProfile((p) => ({ ...p, restrictions: p.restrictions.filter((x) => x.id !== r.id) }))}>
+                <Icon name="x" size={16} />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="row gap">
+        <select className="text grow" aria-label="Movement to avoid" value={adding} onChange={(e) => setAdding(e.target.value)}>
+          <option value="">Choose a movement…</option>
+          {EXERCISES.filter((e) => !list.some((r) => r.exerciseId === e.id)).map((e) => (
+            <option key={e.id} value={e.id}>
+              {e.name}
+            </option>
+          ))}
+        </select>
+        <button
+          className="btn ghost sm"
+          disabled={!adding}
+          onClick={() => {
+            void updateProfile((p) => ({ ...p, restrictions: [...p.restrictions, { id: uid(), exerciseId: adding, createdAt: nowIso() }] }));
+            setAdding('');
+          }}
+        >
+          Add
+        </button>
+      </div>
+    </Card>
+  );
+}
+
+async function deliverFile(text: string, name: string): Promise<'shared' | 'downloaded' | 'cancelled'> {
+  const blob = new Blob([text], { type: 'application/json' });
+  const file = new File([blob], name, { type: 'application/json' });
+  const nav = navigator as Navigator & { canShare?: (d: ShareData) => boolean };
+  // iPhone: the share sheet offers "Save to Files", which is the reliable path in standalone mode.
+  if (nav.canShare?.({ files: [file] }) && /iPhone|iPad|iPod/.test(navigator.userAgent)) {
+    try {
+      await navigator.share({ files: [file], title: 'Repbound backup' });
+      return 'shared';
+    } catch (e) {
+      if (e instanceof DOMException && e.name === 'AbortError') return 'cancelled';
+    }
+  }
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  return 'downloaded';
+}
+
+function BackupCard() {
+  const { data, updateSettings, replaceAll } = useStore();
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [errors, setErrors] = useState<string[] | null>(null);
+  const [pending, setPending] = useState<{ backup: BackupFile; counts: BackupCounts } | null>(null);
+  const [persist, setPersist] = useState<string>('');
+
+  useEffect(() => {
+    void storageEstimate().then((e) => {
+      if (e?.usage !== undefined) setPersist((p) => p || `Using about ${Math.max(1, Math.round(e.usage! / 1024))} KB on this device.`);
+    });
+  }, []);
+
+  const doExport = async () => {
+    const at = new Date();
+    const backup = makeBackup({ ...data, settings: { ...data.settings, lastExportAt: at.toISOString() } }, APP_VERSION, at);
+    const r = await deliverFile(serializeBackup(backup), backupFileName(at));
+    if (r === 'cancelled') return setMsg('Export cancelled.');
+    await updateSettings({ lastExportAt: at.toISOString() });
+    setMsg(r === 'shared' ? 'Backup shared. Choose “Save to Files” to keep it.' : 'Backup downloaded.');
+  };
+
+  const onFile = async (f: File | undefined) => {
+    setMsg(null);
+    setErrors(null);
+    if (!f) return;
+    if (f.size > 50 * 1024 * 1024) return setErrors(['File is too large to be a Repbound backup.']);
+    const r = parseBackup(await f.text());
+    if (!r.ok) return setErrors(r.errors);
+    setPending({ backup: r.backup, counts: r.counts });
+  };
+
+  return (
+    <Card>
+      <h2>Backup and restore</h2>
+      <p className="hint">A backup contains your full training history. It is private health-related data. Save it somewhere only you can access.</p>
+      <p className="muted" data-testid="last-export">
+        {data.settings.lastExportAt ? `Last export: ${new Date(data.settings.lastExportAt).toLocaleString()}` : 'No backup exported yet.'}
+      </p>
+      <div className="row gap wrap">
+        <button className="btn primary sm" onClick={() => void doExport()}>
+          Export backup
+        </button>
+        <button className="btn ghost sm" onClick={() => fileRef.current?.click()}>
+          Import backup…
+        </button>
+        <input ref={fileRef} type="file" accept="application/json,.json" hidden data-testid="import-input" onChange={(e) => {
+          void onFile(e.target.files?.[0]);
+          e.target.value = '';
+        }} />
+      </div>
+      {msg && <p role="status" className="ok">{msg}</p>}
+      {errors && (
+        <div role="alert" className="error-box">
+          <strong>Import failed. Nothing was changed.</strong>
+          <ul>
+            {errors.map((e) => (
+              <li key={e}>{e}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      <div className="row gap wrap">
+        <button
+          className="btn ghost sm"
+          onClick={() =>
+            void requestPersistence().then((p) => {
+              void updateSettings({ storagePersisted: p });
+              setPersist(p === true ? 'Persistent storage granted. The browser will try not to clear data automatically.' : p === false ? 'Persistent storage not granted. Keep regular backups.' : 'This browser does not support persistent storage requests. Keep regular backups.');
+            })
+          }
+        >
+          Request persistent storage
+        </button>
+      </div>
+      {persist && <p className="hint">{persist}</p>}
+      <Confirm
+        open={!!pending}
+        title="Replace all data with this backup?"
+        danger
+        confirmLabel="Replace my data"
+        onCancel={() => setPending(null)}
+        onConfirm={async () => {
+          if (!pending) return;
+          try {
+            await replaceAll(pending.backup.data);
+            setMsg('Backup restored.');
+          } catch {
+            setErrors(['Restore failed. Your existing data was not changed.']);
+          }
+          setPending(null);
+        }}
+        body={
+          pending && (
+            <>
+              <p>
+                Backup from <strong>{new Date(pending.backup.createdAt).toLocaleString()}</strong> (app {pending.backup.appVersion}):
+              </p>
+              <ul className="small-list">
+                <li>{pending.counts.sessions} workout{pending.counts.sessions === 1 ? '' : 's'}, {pending.counts.sets} set{pending.counts.sets === 1 ? '' : 's'}</li>
+                <li>{pending.counts.equipmentProfiles} equipment profile{pending.counts.equipmentProfiles === 1 ? '' : 's'}</li>
+                {pending.counts.inProgress > 0 && <li>Includes a workout in progress</li>}
+              </ul>
+              <p>This replaces everything currently on this device. Export your current data first if you might need it.</p>
+              <button className="btn ghost wide" onClick={() => void doExport()}>
+                Export current data first
+              </button>
+            </>
+          )
+        }
+      />
+    </Card>
+  );
+}
+
+function DangerZone() {
+  const { clearAll } = useStore();
+  const [step, setStep] = useState<0 | 1>(0);
+  const [typed, setTyped] = useState('');
+  return (
+    <Card className="danger-card">
+      <h2>Delete all data</h2>
+      <p className="hint">Removes every workout, setting and equipment profile from this device. This cannot be undone without a backup.</p>
+      <button className="btn danger sm" onClick={() => setStep(1)}>
+        Delete all data…
+      </button>
+      <Confirm
+        open={step === 1}
+        title="Delete everything?"
+        danger
+        confirmLabel="Delete everything"
+        onCancel={() => {
+          setStep(0);
+          setTyped('');
+        }}
+        onConfirm={async () => {
+          if (typed.trim().toUpperCase() !== 'DELETE') return;
+          await clearAll();
+          setStep(0);
+          setTyped('');
+          go('onboarding');
+        }}
+        body={
+          <>
+            <p>Export a backup first if you might want this data again. Type DELETE to confirm.</p>
+            <input className="text" aria-label="Type DELETE to confirm" value={typed} onChange={(e) => setTyped(e.target.value)} />
+          </>
+        }
+      />
+    </Card>
+  );
+}
+
+export function EquipmentScreen({ id }: { id: string }) {
+  const { data, saveEquipment, deleteEquipment } = useStore();
+  const p = data.equipment.find((e) => e.id === id);
+  const [confirm, setConfirm] = useState(false);
+  if (!p) return <Screen title="Equipment" back="settings"><p>Profile not found.</p></Screen>;
+  const save = (next: EquipmentProfile) => void saveEquipment(next);
+  return (
+    <Screen title="Equipment" back="settings">
+      <div className="stack">
+        <label className="field">
+          <span>Profile name</span>
+          <input className="text" value={p.name} onChange={(e) => save({ ...p, name: e.target.value })} />
+        </label>
+        <Segmented label="Location" value={p.location} onChange={(location) => save({ ...p, location })} options={[{ id: 'home', label: 'Home' }, { id: 'gym', label: 'Gym' }, { id: 'other', label: 'Other' }]} />
+        <EquipmentEditor profile={p} unit={data.settings.unit} onChange={save} />
+        {data.equipment.length > 1 && (
+          <button className="link danger" onClick={() => setConfirm(true)}>
+            Delete this profile
+          </button>
+        )}
+      </div>
+      <Confirm
+        open={confirm}
+        title="Delete this equipment profile?"
+        body="Workout history is kept. Only this equipment list is removed."
+        confirmLabel="Delete"
+        danger
+        onCancel={() => setConfirm(false)}
+        onConfirm={() => {
+          void deleteEquipment(p.id);
+          setConfirm(false);
+          go('settings');
+        }}
+      />
+    </Screen>
+  );
+}
