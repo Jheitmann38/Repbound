@@ -4,7 +4,7 @@
 
 ## Resume here
 - Next step: **Phase 2: coaching engine & guided training** (spec §6, Prompt 2 in `SPEC.md` §12). Read `TASKS.md` Phase 2.
-- Before Phase 2, the owner should: run the real-iPhone beta script (`TESTING.md`), enter real adjustable-dumbbell settings, and review exercise text against `EXERCISE_REVIEW.md` if possible.
+- Live app: https://jheitmann38.github.io/Repbound/ (gh-pages branch). The owner confirmed the Phase 1 iPhone checks pass and expects recommended workouts next (Phase 2).
 - Product decisions needed for Phase 2: none blocking. The spec's proposed defaults are used unless the product lead changes them.
 
 ## Test results (2026-12-20, build sandbox)
@@ -13,7 +13,7 @@
 - Build: pass (JS ~277 KB min, CSS ~14 KB)
 - Privacy audit: pass
 - E2E (headless Chromium, phone viewport): 9/9 pass
-- Real iPhone: **not yet tested** (owner)
+- Real iPhone (owner, 2026-12-20): **pass**. Home Screen install, setup, manual workout logging, close/reopen mid-workout restore, rest timer after lock, airplane-mode reopen, Export → Save to Files. Not yet checked: import/restore on device, persistent-storage prompt, update flow.
 
 ## Known gaps / limitations
 - No lockfile and no ESLint yet (the build sandbox had no npm registry access; see ADR-8). Add both on first networked setup.

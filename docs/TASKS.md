@@ -49,6 +49,6 @@
 | Q21 | ◐ e2e 320/390 px dark/light, no overflow; full accessibility audit in Phase 4 |
 | Q22 | ✅ privacy audit + e2e no off-origin requests |
 | Q23 | ◐ date keys/DST unit-tested; weekly consistency/XP in later phases |
-| Q24 | ⏳ manual real-iPhone test by owner |
+| Q24 | ◐ owner-verified on iPhone: install, reopen, timer, offline, export; restore on device pending |
 | Q26 | ✅ every onboarding field skippable; app usable |
 | Others | Phase 2–3 |
