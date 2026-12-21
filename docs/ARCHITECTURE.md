@@ -33,5 +33,8 @@ The engineering sandbox had no npm registry access, so builds used preinstalled 
 - **Pain**: a pain report adds a `source: 'pain'` restriction; the planner also excludes any movement whose latest exposure was pain-stopped until the user clears it (`painReviews`).
 - **Time**: estimate = warm-up + 60 s transition per movement + work (4 s/rep, ×2 for one side at a time) + every rest period (shorter after a light practice set). Fitting drops accessories first, then sets; rest is never compressed. If even the floor doesn't fit, the plan says so.
 
+## ADR-10: XP ledger is derived, never stored (Phase 3)
+`src/domain/game/buildLedger` recomputes the ledger from raw records (sessions, learned list, equipment confirmation, check-ins, target history) on every change. Each event has a deterministic ID from what it rewards (a local date, a week, an exercise, a quest ID), carries source ID, timestamp, rules version, amount and eligibility, and is inserted at most once. So duplicate awards after edits, restarts or imports are structurally impossible, and destructive edits simply recompute. Trade-off: deleting the session behind an award removes that award (spec: recompute on destructive edits). Target changes are kept as history so they apply forward only. The coach never imports `game/`; the game reads only raw records and the pure PR comparison in `coach/prs.ts`.
+
 ## Deployment
 GitHub Pages serves the built `dist/` from the `gh-pages` branch. Source lives on `main`. See `DEPLOY.md`.

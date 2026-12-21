@@ -267,6 +267,42 @@ test('coach: 10 minutes offers short/recovery; very low energy gives recovery; u
   await page.getByRole('dialog', { name: 'Discard this draft?' }).getByRole('button', { name: 'Discard' }).click();
 });
 
+test('character: XP ledger, learning checklist, equipment confirm; reload never duplicates awards (Q15)', async () => {
+  await page.goto(base + '#/character');
+  await page.getByRole('heading', { name: /Level \d+/ }).waitFor();
+  const xp = async () => Number((await page.getByText(/XP total/).textContent()).match(/(\d+) XP total/)[1]);
+  const start = await xp();
+  assert.ok(start > 0, 'workouts from earlier tests earned XP');
+  assert.equal(await page.locator('.quest').count(), 9);
+  // The very-low-energy check-in happened on a day with credited workouts, so the recovery quest is not awarded.
+  assert.equal(await page.locator('.quest.done', { hasText: 'Room for Rest' }).count(), 0);
+  await page.getByText('Game progress, not measured muscle size').waitFor();
+  await shot('20-character');
+
+  // Opening an exercise page alone doesn't count; ticking every item and confirming does.
+  await page.goto(base + '#/exercise/goblet_squat');
+  const mark = page.getByRole('button', { name: 'Mark as learned' });
+  assert.ok(await mark.isDisabled());
+  for (const box of await page.locator('.learn-list input').all()) await box.check();
+  await mark.click();
+  await page.getByText('You marked this movement as learned').waitFor();
+
+  await page.goto(base + '#/settings');
+  await page.getByRole('button', { name: 'Confirm my equipment' }).click();
+  await page.getByText('You confirmed your equipment list.').waitFor();
+
+  await page.goto(base + '#/character');
+  await page.locator('.quest.done', { hasText: 'First Look' }).waitFor();
+  await page.locator('.quest.done', { hasText: 'Pack Your Kit' }).waitFor();
+  const after = await xp();
+  assert.equal(after, start + 20 + 50 + 50);
+  // Restart: the ledger is rebuilt from stored records and nothing is awarded twice.
+  await page.reload();
+  await page.getByRole('heading', { name: /Level \d+/ }).waitFor();
+  assert.equal(await xp(), after);
+  await noHorizontalOverflow('character');
+});
+
 test('light theme, 320px width, no overflow (Q21 partial)', async () => {
   await page.getByRole('navigation').getByRole('link', { name: 'Settings' }).click();
   await page.getByRole('radio', { name: 'Light' }).click();

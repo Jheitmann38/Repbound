@@ -71,6 +71,7 @@ export function SettingsScreen() {
               <Icon name="plus" size={16} /> Add profile
             </button>
           </div>
+          <EquipmentConfirm />
         </Card>
 
         <Restrictions />
@@ -386,5 +387,34 @@ export function EquipmentScreen({ id }: { id: string }) {
         }}
       />
     </Screen>
+  );
+}
+
+/** The user confirms their equipment list, or explicitly says they have none (quest "Pack Your Kit"). */
+function EquipmentConfirm() {
+  const { data, updateProfile } = useStore();
+  const c = data.profile.equipmentConfirmation;
+  const listed = data.equipment.some((e) => e.items.length > 0);
+  const confirm = (noEquipment: boolean) => void updateProfile((p) => ({ ...p, equipmentConfirmation: { at: nowIso(), noEquipment } }));
+  if (c) {
+    return (
+      <p className="hint">
+        <Icon name="check" size={16} /> {c.noEquipment ? 'You told Repbound you have no equipment.' : 'You confirmed your equipment list.'}{' '}
+        <button className="btn ghost sm" onClick={() => void updateProfile(({ equipmentConfirmation: _c, ...p }) => p)}>Undo</button>
+      </p>
+    );
+  }
+  return (
+    <div className="stack sm">
+      <p className="hint">Is this everything you can train with? Confirming helps the coach plan with what you really have.</p>
+      <div className="row gap">
+        <button className="btn ghost sm" disabled={!listed} onClick={() => confirm(false)}>
+          <Icon name="check" size={16} /> Confirm my equipment
+        </button>
+        <button className="btn ghost sm" onClick={() => confirm(true)}>
+          I have no equipment
+        </button>
+      </div>
+    </div>
   );
 }

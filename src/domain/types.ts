@@ -1,8 +1,8 @@
 // Core data model for Repbound. See docs/DATA_MODEL.md.
 // Raw records only; derived data (PRs, calibration state, recommendations) is computed by src/domain/coach.
 
-/** v2 (Phase 2) adds only optional fields, so v1 data and backups load unchanged. */
-export const SCHEMA_VERSION = 2;
+/** v2 (Phase 2) and v3 (Phase 3) add only optional fields, so older data and backups load unchanged. */
+export const SCHEMA_VERSION = 3;
 
 export type Unit = 'lb' | 'kg';
 
@@ -40,6 +40,25 @@ export interface Profile {
   weeklyTarget?: { min: number; max: number };
   /** When the user last cleared a pain-flagged movement (exerciseId -> ISO time). Pain reports after this still exclude it. */
   painReviews?: Record<string, string>;
+  // ---- v3 (Phase 3): raw records the game ledger reads. XP itself is never stored; it is derived.
+  /** Exercises whose learning checklist the user marked complete themselves (exerciseId -> ISO time). */
+  learned?: Record<string, string>;
+  /** The user confirmed their equipment list, or explicitly chose "no equipment". */
+  equipmentConfirmation?: { at: string; noEquipment: boolean };
+  /** Check-ins where the coach recommended a recovery day. */
+  checkIns?: CheckIn[];
+  /** When the weekly target changed, so past weeks keep the target that applied then (prospective changes). */
+  weeklyTargetHistory?: { fromDateKey: string; target: { min: number; max: number } }[];
+}
+
+export interface CheckIn {
+  id: string;
+  at: string;
+  /** Local training date of the check-in. */
+  dateKey: string;
+  timezone: string;
+  /** What the coach recommended. Only 'recovery' days are recorded today. */
+  recommended: 'recovery';
 }
 
 export interface Settings {
@@ -103,6 +122,8 @@ export interface SetRecord {
   /** The user couldn't finish this set as planned (ran out of reps or had to stop early). */
   incomplete?: boolean;
   pain?: boolean;
+  /** v3: the user's own report that form felt clean on this set. Self-reported, never proof of technique. */
+  form?: 'clean';
   note?: string;
 }
 

@@ -225,7 +225,20 @@ select.text { appearance: none; background-image: linear-gradient(45deg, transpa
 .add-grid { display: flex; flex-wrap: wrap; gap: 8px; }
 
 /* Character */
-.character-teaser { text-align: center; justify-items: center; }
+.character-teaser, .character-card { text-align: center; justify-items: center; }
+.xp-bar { width: 100%; max-width: 320px; height: 10px; background: var(--line); border-radius: 10px; overflow: hidden; }
+.xp-bar div { height: 100%; background: linear-gradient(90deg, var(--gold), var(--gold-2)); border-radius: 10px; transition: width .4s ease; }
+.card .quest-list, .card .learn-list { padding-left: 0; }
+.quest-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.quest { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: 14px; background: var(--bg-2); border: 1px solid var(--line); }
+.quest p { margin: 2px 0 4px; }
+.quest small { color: var(--muted); }
+.quest-mark { flex: none; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; border: 2px solid var(--line); color: var(--bg); margin-top: 2px; }
+.quest.done { border-color: color-mix(in srgb, var(--gold) 45%, var(--line)); }
+.quest.done .quest-mark { background: var(--gold); border-color: var(--gold); }
+.learn-list { list-style: none; margin: 0 0 10px; padding: 0; display: grid; gap: 6px; }
+.learn-list label { display: flex; gap: 10px; align-items: center; min-height: 44px; }
+.learn-list input { width: 22px; height: 22px; accent-color: var(--gold); }
 .crest { width: 96px; height: 96px; display: grid; place-items: center; border-radius: 28px; color: var(--gold-2); background: radial-gradient(circle at 50% 35%, color-mix(in srgb, var(--gold) 30%, transparent), transparent 70%); border: 1px solid color-mix(in srgb, var(--gold) 40%, var(--line)); }
 
 /* Onboarding */

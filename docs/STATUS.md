@@ -1,11 +1,31 @@
 # Status
 
-**Current version:** 0.2.0 · **Phase:** 2 complete (coaching engine & guided training) · **Updated:** 2026-12-20
+**Current version:** 0.3.0-alpha.1 (branch `phase3-xp-ledger`, not deployed) · **Phase:** 3 in progress (XP ledger + quests done) · **Updated:** 2026-12-20
 
 ## Resume here
-- Next step: **Phase 3: character progression & progress dashboard** (spec §8–9, Prompt 3 in `SPEC.md` §12). Read `TASKS.md` Phase 3.
+- Phase 3, part 1 is built on branch `phase3-xp-ledger`: idempotent XP ledger, levels/ranks, the approved nine-quest catalog, quest inputs and the Character screen. **Not merged or deployed**: waiting for owner/product review.
+- Product lead to decide the open conflicts below, then: achievements metadata, avatar cosmetic tiers (§8) and the Progress dashboard (§9). Read `TASKS.md` Phase 3.
+- Live app (still 0.2.0): https://jheitmann38.github.io/Repbound/ (gh-pages branch).
 - Live app: https://jheitmann38.github.io/Repbound/ (gh-pages branch). Installed phones get an "Update now" banner (hidden during a workout).
 - Owner to check on a real iPhone: the Phase 2 beta steps in `TESTING.md` (check-in → plan → guided workout → effort → finish → Next time).
+
+## Phase 3, part 1: XP ledger and quests (2026-12-20)
+- `src/domain/game/` is pure: `buildLedger(data)` derives every event from raw records each time. XP is **never stored**, so restarts, edits, deletes and imports just recompute, and deterministic event IDs (`workout:<date>`, `weekly:<week>`, `technique:<exercise>`, `checkin:<date>`, `quest:<id>`) make duplicates impossible.
+- XP (spec §8 proposal, rules `game-1.0.0`): completed workout 100, partial (ended early) 40, one credited session per local day (completed beats partial, then earliest); stopped sessions and sessions with no eligible sets earn 0; technique checklist 20 per exercise; weekly target reached 100 per week; recovery check-in 25 per day unless a workout is credited that day; quests 50–150 once per ID. Level = floor(XP/500)+1. No XP is ever taken for rest or missed days.
+- Eligible set = logged, not a warm-up, not pain-flagged, and its movement wasn't pain-stopped. Load and volume never change XP.
+- The coach never reads the game module, and quests never change plans (unit-tested).
+- New raw inputs (schema v3, all optional): exercise **learning checklist** (3 ticks + "Mark as learned", undoable), **Confirm my equipment / I have no equipment** in Settings, **"Form felt clean"** chip on the effort row (last working set), **recovery check-in** recorded when the readiness check gives the recovery tier, **weekly-target history** so target changes apply forward only.
+
+### Implementation conflicts for the product lead (catalog vs spec/app)
+1. **"Completed sessions" (milestones, clean form, PR quest):** the app has completed / ended early (partial) / stopped. Built: completed **and** partial count when they have an eligible set; stopped doesn't. Rationale: spec gives partial credit for safe stops. Strict "completed only" is a one-line change.
+2. **Weekly challenge vs weekly consistency:** "carrying progress across weeks" makes "At Your Pace" a count of credited days that reaches the weekly target's minimum (e.g. 2) at any pace, so it usually completes on the 2nd credited day. Spec's separate 100 XP/week consistency award is also built. Confirm this is intended or define the challenge differently.
+3. **Flexible target threshold:** XP uses the target's **minimum** (2 of "2–3"). The Phase 2 Today card's "met" flag uses the **maximum**. Not changed (coach code); the two should agree.
+4. **"Recovery day recommended by your plan":** the app has no scheduled recovery days. Built: a check-in counts when the readiness check gives the recovery tier (very low energy). "Recovery instead" chosen by the user and "unwell → rest" do not count (no reward for illness). Confirm.
+5. **Pain-stopped movements:** sets logged before a pain report aren't individually flagged. Built: the whole movement is excluded (same as PRs). Conservative.
+6. **PR quest "planned working set":** built as working sets within the movement's target set count (extras beyond it excluded), any session source, not only coach plans. "Reps in reserve" = 1, 2–3 or 4+. "Never load alone" = heavier-load-only records (max load) don't count; reps at the same load, bodyweight reps and hold time do.
+7. **"Calibrated exercise variant":** built as: done in an earlier finished session, or a practice set of it in the same session. Not read from coach confidence (keeps quests independent of coaching).
+8. **Form self-report** exists only on the last working set (where effort is asked). Clean-form and PR quests can only count that set. Adding it to every set is a UI change.
+9. **Technique 20 XP vs "First Look" 50 XP:** both are awarded for the first learned movement (spec rule + quest). Confirm stacking.
 
 ## Owner decisions for Phase 2 (2026-12-20)
 - Effort ("reps left") is asked **only on the last working set** of each movement, with a small **flag icon** to mark a set you couldn't finish. Practice sets get Easy / 2–3 left / Very hard feedback.
@@ -32,7 +52,13 @@
 - Q14: there are no body metrics yet (Phase 3). The coach takes no body-composition input at all; a test proves extra profile fields don't change plans.
 - PRs appear on the workout summary; the Progress dashboard with PR lists and charts is Phase 3.
 
-## Test results (2026-12-20, build sandbox)
+## Test results, Phase 3 part 1 (2026-12-20, build sandbox)
+- Typecheck: pass (strict) · Unit: 77/77 (57 earlier + 20 game) · Build: pass · Privacy audit: pass
+- E2E (headless Chromium, phone viewport, not iOS Safari): 12/12, including Character: learning checklist, equipment confirm, XP unchanged after reload; recovery check-in on a workout day not awarded.
+- One e2e run in the sandbox timed out across the board and passed unchanged on the next 4 runs (sandbox load); watch for it.
+- Not yet checked on a real iPhone.
+
+## Test results, Phase 2 (2026-12-20, build sandbox)
 - Typecheck: pass (strict)
 - Unit: 57/57 pass (23 Phase 1 + 34 Phase 2: coach Q01–Q14, Q16, Q20, Q23, Q25, Q26, PRs, migration)
 - Build: pass (JS ~327 KB min, CSS ~17 KB)
@@ -50,6 +76,8 @@
 - Import is replace-only (no merge) by design for V1.
 
 ## Changelog
+### 0.3.0-alpha.1 (2026-12-20, branch only)
+- Phase 3 part 1: idempotent XP ledger, levels and ranks, approved nine-quest catalog, Character screen, learning checklist, equipment confirmation, "Form felt clean", recovery check-ins. Schema v3 (additive); v1/v2 backups still import.
 ### 0.2.0 (2026-12-20)
 - Phase 2: coach engine (readiness, planner, calibration, double progression with load-jump guardrail, bodyweight/band/time/unilateral rules, breaks, pain exclusions), guided mode sharing the session with list mode, last-set effort with "couldn't finish" flag, swap with safe substitutes, weekly target, records (PRs) and Next-time suggestions. Schema v2 (additive), v1 backups still import.
 ### 0.1.0 (2026-12-20)

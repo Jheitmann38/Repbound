@@ -27,20 +27,27 @@
 - [x] Weekly target chosen by the user with experience-based recommendation
 - [x] Tests: Q01–Q14, Q16–Q17, Q20, Q23, Q25–Q26
 
-## Phase 3: Character & progress (next)
-- [ ] Idempotent XP ledger, levels/ranks, quests, achievements, symbolic avatar/cosmetics (§8)
+## Phase 3: Character & progress (in progress)
+- [x] Idempotent XP ledger (§8): derived from raw records, deterministic event IDs (ID, source, timestamp, rule version `game-1.0.0`, amount, eligibility); workout 100 / partial 40 capped at one credited session per day; technique checklist 20 per variant; weekly target 100 per week; recovery check-in 25 per day (excluded by a credited workout that day)
+- [x] Levels (floor(XP/500)+1) and ranks Recruit → Ascendant
+- [x] Approved nine-quest catalog integrated (`src/domain/game/catalog.ts`, version `quests-2026-12-20-reviewed`), each awarded once per ID
+- [x] Raw inputs for quests (schema v3, additive): learning checklist, equipment confirmation / "no equipment", "Form felt clean" on the effort row, recovery check-ins when the coach recommends recovery, weekly-target history (changes apply forward)
+- [x] Character screen: rank, level, XP bar, quest progress, recent XP; avatar/cosmetics labelled as not built
+- [x] Tests: eligibility, duplicate prevention (rebuild, reorder, restart, edit, re-import, renamed copies), recovery conflicts, milestone thresholds, breaks, PR quest exclusions, coach independence, v3 backup validation; e2e character flow with reload
+- [ ] Product decisions on the open conflicts listed in `STATUS.md` (catalog approval log 2026-12-20)
+- [ ] Achievements metadata, 10 symbolic avatar cosmetic tiers, muscle-group visualization (§8)
 - [ ] Progress dashboard: PRs, consistency, optional body weight/BIA estimates with source labels (§9)
 
 ## Phase 4: QA & release candidate
 - [ ] Full Q01–Q26 audit, real-iPhone beta script, release notes
 
-## QA status (through Phase 2)
+## QA status (through Phase 3, part 1)
 | ID | Status |
 |---|---|
 | Q01 | ✅ unit: calibration from lightest listed load; unsure adjustables add no loads; plans use listed loads only |
 | Q02–Q04 | ✅ unit: 15→16 lb with low-end reps; 15→20 held with labelled option; RIR 0 / unknown / unfinished → hold |
 | Q05 | ✅ unit (no progression from 2 of 3 sets; guided resumes at the open set) + e2e (reload restore) |
-| Q06 | ✅ unit (excluded until cleared) + e2e (pain stop, coach omits it, Settings entry); XP n/a until Phase 3 |
+| Q06 | ✅ unit (excluded until cleared) + e2e (pain stop, coach omits it, Settings entry); unit: pain-flagged sets and pain-stopped movements earn no XP or quest progress |
 | Q07–Q09 | ✅ unit + e2e: recovery/soreness/unwell tiers; no make-up volume; 2-week return; 10-minute short plan with honest estimate |
 | Q10 | ✅ unit (planner never uses missing equipment) + e2e (picker filter) |
 | Q11 | ✅ unit: hammer curl history doesn't feed curl progression or PRs |
@@ -54,8 +61,8 @@
 | Q20 | ✅ unit: canonical load preserved; lb history stays lb under kg display; guardrail in kg |
 | Q21 | ◐ e2e 320/390 px dark/light, no overflow; full accessibility audit in Phase 4 |
 | Q22 | ✅ privacy audit + e2e no off-origin requests |
-| Q23 | ✅ unit: training days by local date key across DST/midnight; XP in Phase 3 |
+| Q23 | ✅ unit: training days by local date key across DST/midnight; XP credits one session per local date key |
 | Q24 | ◐ owner-verified Phase 1 on iPhone; Phase 2 device check and restore on device pending |
 | Q25 | ✅ unit + e2e: restricted/pain movements never recommended or offered as substitutes |
 | Q26 | ✅ unit (no inputs → bodyweight calibration plan) + e2e (skippable fields) |
-| Q15 | Phase 3 (XP idempotence); PR logic already idempotent (unit) |
+| Q15 | ✅ unit + e2e: ledger rebuilt from raw records; reorder, restart, edit, re-import and renamed copies never duplicate an award; reload keeps the same XP |

@@ -1,4 +1,4 @@
-# Data model (schema v2)
+# Data model (schema v3)
 
 Source of truth: `src/domain/types.ts`. Everything is stored locally in IndexedDB `repbound`.
 
@@ -23,13 +23,19 @@ Key rules:
 - **SetRecord.incomplete**: the user couldn't finish the set. `rir` is asked on the last working set and as practice-set feedback.
 - **Derived, not stored**: calibration confidence, PRs, next-time recommendations, weekly status. All recomputed from raw sets by `src/domain/coach`.
 
+### Added in schema v3 (Phase 3, all optional)
+- **Profile**: `learned {exerciseId: ISO}` (user ticked the learning checklist), `equipmentConfirmation {at, noEquipment}`, `checkIns[] {id, at, dateKey, timezone, recommended: 'recovery'}`, `weeklyTargetHistory[] {fromDateKey, target}` (first change also records the old target from `1970-01-01`).
+- **SetRecord.form**: `'clean'` when the user reports clean form. Self-reported, never proof.
+- **Derived, not stored**: the XP ledger, level, rank and quest status (`src/domain/game`). IndexedDB version unchanged.
+
 ## Backup format
 ```json
-{ "format": "repbound-backup", "schemaVersion": 2, "appVersion": "0.2.0", "libraryVersion": 1,
+{ "format": "repbound-backup", "schemaVersion": 3, "appVersion": "0.3.0", "libraryVersion": 1,
   "createdAt": "ISO", "data": { "profile": {}, "settings": {}, "equipment": [], "sessions": [] } }
 ```
 Validation (`src/domain/backup.ts`): format, supported schema (≤ current), timestamps, statuses, numeric fields, units, duplicate IDs, at most one in-progress session. Import is **replace-only** in V1, previewed and confirmed, then applied in one transaction.
 
 ## Migration policy
 Bump `SCHEMA_VERSION` for any record change, and the IndexedDB version only when stores or indexes change. Add an upgrade step in `db.ts` and a migration in `migrateData` (`backup.ts`). Never delete user stores. Test with an old-version fixture.
+- v2 → v3: additive only; backup validation checks the new fields. XP is recomputed after import.
 - v1 → v2: additive only. IndexedDB version stays 1 (no store changes). `loadAll` and `migrateData` default `source` to `manual`; nothing else is rewritten. Unit test: a v1 backup imports and migrates.

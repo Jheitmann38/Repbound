@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { makeBackup, parseBackup, serializeBackup } from '../../src/domain/backup.ts';
 import * as S from '../../src/domain/session.ts';
 import { sampleData } from './fixtures.ts';
+import { SCHEMA_VERSION } from '../../src/domain/types.ts';
 
 function withSessions() {
   const d = sampleData();
@@ -25,17 +26,17 @@ test('Q18: valid backup round-trips exactly, including an in-progress session an
   if (!r.ok) return;
   assert.deepEqual(r.backup.data, d);
   assert.deepEqual(r.counts, { sessions: 2, sets: 1 + 2, equipmentProfiles: 1, inProgress: 1 });
-  assert.equal(r.backup.schemaVersion, 2);
+  assert.equal(r.backup.schemaVersion, SCHEMA_VERSION);
 });
 
-test('Q19: a v1 (Phase 1) backup still imports and is migrated to v2 without changing raw values', () => {
+test('Q19: a v1 (Phase 1) backup still imports and is migrated to the current schema without changing raw values', () => {
   const d = withSessions();
   const v1 = { ...makeBackup(d, '0.1.0'), schemaVersion: 1 };
   for (const s of v1.data.sessions) delete (s as { source?: string }).source;
   const r = parseBackup(JSON.stringify(v1));
   assert.ok(r.ok, r.ok ? '' : r.errors.join('; '));
   if (!r.ok) return;
-  assert.equal(r.backup.schemaVersion, 2);
+  assert.equal(r.backup.schemaVersion, SCHEMA_VERSION);
   assert.ok(r.backup.data.sessions.every((s) => s.source === 'manual'));
   assert.deepEqual(r.backup.data.sessions.map((s) => s.exercises), d.sessions.map((s) => s.exercises));
 });

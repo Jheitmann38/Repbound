@@ -3,6 +3,7 @@ import { useActiveEquipment, useStore } from '../data/store.tsx';
 import { EXERCISES, getExercise, MUSCLE_LABEL, PATTERN_LABEL, type ExerciseDefinition } from '../domain/exercises.ts';
 import { exerciseAvailability, REQUIREMENT_LABEL } from '../domain/equipment.ts';
 import { Confirm, Icon, Screen, Sheet } from './common.tsx';
+import { nowIso } from '../domain/util.ts';
 
 export function ExercisePicker({ open, onClose, onPick }: { open: boolean; onClose: () => void; onPick: (id: string) => void }) {
   const { data } = useStore();
@@ -174,8 +175,57 @@ export function ExerciseDetail({ id }: { id: string }) {
             </p>
           )}
         </details>
+        <LearnChecklist id={ex.id} />
         <p className="hint">Instructions are original draft text pending expert review. No images or videos are included. Form is self-reported; the app cannot see your technique.</p>
       </div>
     </Screen>
+  );
+}
+
+const LEARN_ITEMS = ['I read the setup', 'I read the movement cues and breathing', 'I read the safety notes'];
+
+/** Self-reported learning checklist. Opening the page doesn't count: the user ticks every item and confirms. */
+function LearnChecklist({ id }: { id: string }) {
+  const { data, updateProfile } = useStore();
+  const learnedAt = data.profile.learned?.[id];
+  const [ticked, setTicked] = useState<boolean[]>(LEARN_ITEMS.map(() => false));
+  if (learnedAt) {
+    return (
+      <section className="card">
+        <h2>Learning checklist</h2>
+        <p>
+          <Icon name="check" size={18} /> You marked this movement as learned. This is your own check, not proof of perfect form.
+        </p>
+        <button
+          className="btn ghost sm"
+          onClick={() =>
+            void updateProfile((p) => {
+              const { [id]: _removed, ...rest } = p.learned ?? {};
+              return { ...p, learned: rest };
+            })
+          }
+        >
+          Undo
+        </button>
+      </section>
+    );
+  }
+  return (
+    <section className="card">
+      <h2>Learning checklist</h2>
+      <ul className="learn-list">
+        {LEARN_ITEMS.map((label, i) => (
+          <li key={label}>
+            <label>
+              <input type="checkbox" checked={ticked[i]} onChange={(e) => setTicked(ticked.map((t, j) => (j === i ? e.target.checked : t)))} />
+              {label}
+            </label>
+          </li>
+        ))}
+      </ul>
+      <button className="btn primary sm" disabled={!ticked.every(Boolean)} onClick={() => void updateProfile((p) => ({ ...p, learned: { ...(p.learned ?? {}), [id]: nowIso() } }))}>
+        Mark as learned
+      </button>
+    </section>
   );
 }

@@ -70,8 +70,22 @@ function checkSession(s: unknown, i: number, errors: string[]): void {
       if (!optNum(x.reps) || !optNum(x.seconds)) errors.push(`${sa} has non-numeric reps/seconds`);
       if (x.load !== undefined && (!isObj(x.load) || !isNum(x.load.value) || (x.load.unit !== 'lb' && x.load.unit !== 'kg'))) errors.push(`${sa}.load invalid`);
       if (x.rir !== undefined && !RIR_BANDS.includes(x.rir as string)) errors.push(`${sa}.rir invalid`);
+      if (x.form !== undefined && x.form !== 'clean') errors.push(`${sa}.form invalid`);
     });
   });
+}
+
+function checkGameFields(p: Record<string, unknown>, errors: string[]): void {
+  if (p.learned !== undefined && (!isObj(p.learned) || Object.values(p.learned).some((v) => !isStr(v) || Number.isNaN(Date.parse(v))))) errors.push('profile.learned invalid');
+  const c = p.equipmentConfirmation;
+  if (c !== undefined && (!isObj(c) || !isStr(c.at) || typeof c.noEquipment !== 'boolean')) errors.push('profile.equipmentConfirmation invalid');
+  if (p.checkIns !== undefined) {
+    if (!Array.isArray(p.checkIns)) errors.push('profile.checkIns invalid');
+    else p.checkIns.forEach((x, i) => {
+      if (!isObj(x) || !isStr(x.id) || !isStr(x.at) || !isStr(x.dateKey) || !/^\d{4}-\d{2}-\d{2}$/.test(x.dateKey) || x.recommended !== 'recovery') errors.push(`profile.checkIns[${i}] invalid`);
+    });
+  }
+  if (p.weeklyTargetHistory !== undefined && (!Array.isArray(p.weeklyTargetHistory) || p.weeklyTargetHistory.some((h) => !isObj(h) || !isStr(h.fromDateKey) || !isObj(h.target) || !isNum(h.target.min) || !isNum(h.target.max)))) errors.push('profile.weeklyTargetHistory invalid');
 }
 
 function checkEquipment(p: unknown, i: number, errors: string[]): void {
@@ -99,6 +113,7 @@ export function parseBackup(text: string): ParseResult {
   const data = raw.data;
   if (!isObj(data)) return { ok: false, errors: [...errors, 'Missing data section.'] };
   if (!isObj(data.profile) || data.profile.id !== 'profile') errors.push('Profile missing.');
+  else checkGameFields(data.profile, errors);
   if (!isObj(data.settings) || data.settings.id !== 'settings') errors.push('Settings missing.');
   if (!Array.isArray(data.equipment)) errors.push('Equipment list missing.');
   else data.equipment.forEach((p, i) => checkEquipment(p, i, errors));
@@ -120,8 +135,9 @@ export function parseBackup(text: string): ParseResult {
 }
 
 /**
- * Brings older data up to the current schema. v1 → v2 only added optional fields
- * (readiness, plan, coach advice, effort flags, weekly target), so v1 records are valid as-is.
+ * Brings older data up to the current schema. v1 → v2 → v3 only added optional fields
+ * (v2: readiness, plan, coach advice, effort flags, weekly target; v3: form, learned, equipment
+ * confirmation, check-ins, target history), so older records are valid as-is. XP is never stored: it is recomputed.
  * Raw values are never rewritten.
  */
 export function migrateData(data: AppData, fromVersion: number): AppData {

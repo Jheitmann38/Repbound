@@ -2,7 +2,10 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { AppData, EquipmentProfile, Profile, Session, Settings } from '../domain/types.ts';
 import * as db from './db.ts';
 import { emptyAppData } from '../domain/defaults.ts';
-import { nowIso } from '../domain/util.ts';
+import { dateKey, localTimeZone, nowIso } from '../domain/util.ts';
+import { buildLedger, withTargetHistory, type Ledger } from '../domain/game/index.ts';
+
+
 
 type Status = 'loading' | 'ready' | 'error';
 
@@ -75,7 +78,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       saveError,
       clearSaveError: () => setSaveError(null),
       updateProfile: (fn) => {
-        const p = { ...fn(dataRef.current.profile), updatedAt: nowIso() };
+        const prev = dataRef.current.profile;
+        const p = { ...withTargetHistory(prev, fn(prev), dateKey(new Date(), localTimeZone())), updatedAt: nowIso() };
         set({ ...dataRef.current, profile: p });
         return enqueue(() => db.saveProfile(p));
       },
@@ -130,6 +134,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   );
 
   return <Ctx.Provider value={store}>{children}</Ctx.Provider>;
+}
+
+/** The XP ledger, derived from stored records (never stored itself), so it is identical after restarts and imports. */
+export function useLedger(): Ledger {
+  const { data } = useStore();
+  return useMemo(() => buildLedger(data), [data.profile, data.sessions, data.equipment]);
 }
 
 export function useActiveEquipment(): EquipmentProfile | undefined {

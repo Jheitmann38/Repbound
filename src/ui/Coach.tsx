@@ -3,8 +3,8 @@ import { useActiveEquipment, useStore } from '../data/store.tsx';
 import type { EnergyLevel, ExerciseInstance, MuscleGroup, Readiness, RirBand, Session, SetRecord, SleepLevel, SorenessLevel } from '../domain/types.ts';
 import { getExercise, MUSCLE_LABEL } from '../domain/exercises.ts';
 import * as S from '../domain/session.ts';
-import { dateKey, formatLoad, localTimeZone, nowIso } from '../domain/util.ts';
-import { planSession, planToSession, practiceAdvice, reasonText, recommendedTargetId, TARGET_OPTIONS, targetId, type Plan } from '../domain/coach/index.ts';
+import { dateKey, formatLoad, localTimeZone, nowIso, uid } from '../domain/util.ts';
+import { assessReadiness, planSession, planToSession, practiceAdvice, reasonText, recommendedTargetId, TARGET_OPTIONS, targetId, type Plan } from '../domain/coach/index.ts';
 import { Chips, go, Icon, Segmented, Sheet } from './common.tsx';
 
 const REGIONS = (Object.keys(MUSCLE_LABEL) as MuscleGroup[]).map((id) => ({ id, label: MUSCLE_LABEL[id] }));
@@ -65,6 +65,11 @@ export function ReadinessSheet({ open, opts, onClose }: { open: boolean; opts: S
   const build = (readiness: Readiness) => {
     const tz = localTimeZone();
     const plan = planSession({ profile: data.profile, equipment, sessions: data.sessions, unit: data.settings.unit, readiness, minutes: opts.minutes, todayKey: dateKey(new Date(), tz), ...(opts.recovery ? { recovery: true } : {}) });
+    // The coach recommended recovery from the check-in (not the user choosing "Recovery instead"): record it once per day.
+    const today = dateKey(new Date(), tz);
+    if (assessReadiness(readiness).tier === 'recovery' && !(data.profile.checkIns ?? []).some((c) => c.dateKey === today)) {
+      void updateProfile((p) => ({ ...p, checkIns: [...(p.checkIns ?? []), { id: uid(), at: nowIso(), dateKey: today, timezone: tz, recommended: 'recovery' }] }));
+    }
     if (plan.kind === 'rest') return setRestPlan(plan);
     // Replace any older coach draft so only one plan waits at a time.
     const old = data.sessions.filter((s) => s.status === 'draft');
@@ -263,6 +268,11 @@ export function EffortRow({ session, inst, set, save, unit }: { session: Session
           <Icon name="flag" size={20} />
         </button>
       </div>
+      {!set.incomplete && !set.pain && (
+        <button className={`chip ${set.form === 'clean' ? 'on' : ''}`} aria-pressed={set.form === 'clean'} onClick={() => upd({ form: set.form === 'clean' ? undefined : 'clean' })}>
+          Form felt clean
+        </button>
+      )}
     </div>
   );
 }
