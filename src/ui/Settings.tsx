@@ -11,6 +11,8 @@ import { Card, Confirm, go, Icon, NumField, Screen, Segmented } from './common.t
 import { EquipmentEditor } from './EquipmentEditor.tsx';
 import { WeeklyTargetPicker } from './Coach.tsx';
 import { painFlagged, RULES_VERSION } from '../domain/coach/index.ts';
+import { activeSession } from '../domain/session.ts';
+import { useUpdate } from './useUpdate.ts';
 
 export function SettingsScreen() {
   const { data, updateSettings, setActiveEquipment, saveEquipment } = useStore();
@@ -86,13 +88,16 @@ export function SettingsScreen() {
 
         <Card>
           <h2>About, evidence and limitations</h2>
-          <p className="muted">Repbound {APP_VERSION} · Phase 2 (coach and guided training) · rules {RULES_VERSION}</p>
+          <p className="muted">
+            <VersionTaps>Repbound {APP_VERSION}</VersionTaps> · Phase 3 (XP and quests) · rules {RULES_VERSION}
+          </p>
+          <UpdateNote />
           <ul className="small-list">
             <li>Not a medical device or a substitute for professional assessment. Stop any movement that causes pain.</li>
             <li>Exercise instructions are original draft text pending expert review.</li>
             <li>The coach uses simple, conservative rules (not a prescription). Every suggestion shows why, and you can change anything. It never estimates a max, guesses weights you haven't listed, or trains through pain.</li>
             <li>Effort and form are self-reported. Nothing is measured by the camera or sensors.</li>
-            <li>RPG progression, charts and body metrics are not built yet.</li>
+            <li>The avatar, cosmetics, charts and body metrics are not built yet.</li>
             <li>All data stays on this device. The app makes no network requests with your data and has no analytics.</li>
             <li>Browsers (especially iOS Safari) can clear website storage. Export backups to Files regularly.</li>
             <li>Background timers, notifications and vibration aren't guaranteed on iPhone. The rest timer recalculates from the clock when you return.</li>
@@ -416,5 +421,39 @@ function EquipmentConfirm() {
         </button>
       </div>
     </div>
+  );
+}
+
+/** Five taps on the version number within three seconds opens the developer menu. Not shown in navigation. */
+export const DEV_TAPS = 5;
+export const DEV_TAP_WINDOW_MS = 3000;
+function VersionTaps({ children }: { children: React.ReactNode }) {
+  const taps = useRef<{ n: number; timer?: ReturnType<typeof setTimeout> }>({ n: 0 });
+  useEffect(() => () => clearTimeout(taps.current.timer), []);
+  const onTap = () => {
+    const t = taps.current;
+    if (t.n === 0) t.timer = setTimeout(() => (t.n = 0), DEV_TAP_WINDOW_MS);
+    t.n += 1;
+    if (t.n >= DEV_TAPS) {
+      clearTimeout(t.timer);
+      t.n = 0;
+      go('settings/developer');
+    }
+  };
+  return (
+    <span className="version-taps" data-testid="app-version" onClick={onTap}>
+      {children}
+    </span>
+  );
+}
+
+function UpdateNote() {
+  const u = useUpdate();
+  const { data } = useStore();
+  if (!u.waiting) return null;
+  return activeSession(data.sessions) ? (
+    <p className="hint">An update is waiting. It installs after you finish or end your workout.</p>
+  ) : (
+    <p className="hint">An update is ready. Tap "Update now" at the top of the screen.</p>
   );
 }

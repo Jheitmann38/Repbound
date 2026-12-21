@@ -296,3 +296,13 @@ select.text { appearance: none; background-image: linear-gradient(45deg, transpa
 .next-list { list-style: none; padding: 0 !important; }
 .next-list small { display: block; }
 .stat-num small { font-size: 0.6em; color: var(--muted); font-weight: 650; }
+
+/* Developer menu (hidden; reached by five taps on the version in Settings) */
+.version-taps { -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+.kv { display: grid; gap: 6px; margin: 0; }
+.kv > div { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--line, rgba(127,127,127,.2)); }
+.kv dt { color: var(--muted); }
+.kv dd { margin: 0; text-align: right; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.dev-msg { margin: 10px 0 0; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--gold); }
+.dev-msg.error { border-color: var(--danger); }
+.dev-msg.success { border-color: var(--ok, var(--gold)); }

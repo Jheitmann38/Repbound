@@ -27,7 +27,17 @@
 - [x] Weekly target chosen by the user with experience-based recommendation
 - [x] Tests: Q01–Q14, Q16–Q17, Q20, Q23, Q25–Q26
 
-## Phase 3: Character & progress (part 1 merged; part 2 awaiting approval)
+## Hotfix 0.3.0-alpha.3: updates (branch `hotfix-update-0.3.0-alpha.3`, awaiting product QA)
+- [x] Root cause: load-only checks, lost one-shot announcement, banner hidden by open workout, HTTP-cached precache
+- [x] Update store from registration state; checks on launch / foreground / online; cache: 'reload' precache
+- [x] Safe apply: SKIP_WAITING, controllerchange timeout, one reload, loop guard, result message after reload
+- [x] Force update incl. re-register path (shell caches only); restart; blocked during active workout
+- [x] Hidden developer menu (5 taps / 3 s), diagnostics copy without personal data
+- [x] Recovery procedure for 0.2.0 / 0.3.0-alpha.2 installs (`DEPLOY.md`)
+- [x] Tests: 8 e2e between two real builds; old published builds → new verified with `scripts/verify-legacy-upgrade.mjs`
+- [ ] Owner: iPhone check after deploy (update banner on resume, developer menu, data intact)
+
+## Phase 3: Character & progress (part 1 live; part 2A approved, paused for hotfix)
 - [x] Idempotent XP ledger (§8): derived from raw records, deterministic event IDs (ID, source, timestamp, rule version `game-1.1.0`, amount, eligibility); workout 100 / partial 40 capped at one credited session per day; technique checklist 20 per variant; weekly target 100 per week; recovery check-in 25 per day (excluded by a credited workout that day)
 - [x] Levels (floor(XP/500)+1) and ranks Recruit → Ascendant
 - [x] Approved nine-quest catalog integrated (`src/domain/game/catalog.ts`, version `quests-2026-12-20-r2`), each awarded once per ID
@@ -35,7 +45,8 @@
 - [x] Character screen: rank, level, XP bar, quest progress, recent XP; avatar/cosmetics labelled as not built
 - [x] Tests: eligibility, duplicate prevention (rebuild, reorder, restart, edit, re-import, renamed copies), recovery conflicts, milestone thresholds, breaks, PR quest exclusions, coach independence, v3 backup validation; e2e character flow with reload
 - [x] Product decisions applied (`STATUS.md`): credited sessions, minimum target everywhere, user-chosen recovery check-ins, PR quest clarifications (timed holds excluded), calibration from valid exposures only, forward-only target changes; regression tests added; merged to `main`
-- [ ] Achievements metadata, 10 symbolic avatar cosmetic tiers, muscle-group visualization (§8)
+- [ ] Part 2A: achievement metadata, earned/locked states, four skill-tree branches (Technique, Consistency, Recovery, Personal Progress) from `repbound-character.reviewed.json` (validated 2026-12-21; not started)
+- [ ] Part 2B: 10 symbolic avatar cosmetic tiers, muscle-group visualization (§8)
 - [ ] Progress dashboard: PRs, consistency, optional body weight/BIA estimates with source labels (§9)
 
 ## Phase 4: QA & release candidate
@@ -57,7 +68,7 @@
 | Q16 | ✅ unit + e2e: guided ↔ list keep set IDs, completion, timer |
 | Q17 | ✅ e2e reload/offline; timer from stored end time |
 | Q18 | ✅ unit (9 malformed cases) + e2e round-trip |
-| Q19 | ◐ v1→v2 data/backup migration unit-tested; user-gated SW update first exercised by this 0.1.0→0.2.0 release (verify on iPhone) |
+| Q19 | ◐ e2e: update between two real builds keeps data, one reload, blocked mid-workout; 0.2.0 and 0.3.0-alpha.2 published builds upgrade to 0.3.0-alpha.3 (script). iPhone check pending |
 | Q20 | ✅ unit: canonical load preserved; lb history stays lb under kg display; guardrail in kg |
 | Q21 | ◐ e2e 320/390 px dark/light, no overflow; full accessibility audit in Phase 4 |
 | Q22 | ✅ privacy audit + e2e no off-origin requests |

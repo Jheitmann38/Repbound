@@ -3,11 +3,13 @@ import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { extname, join, normalize } from 'node:path';
 
-const root = new URL('../dist/', import.meta.url).pathname;
+const DIST = new URL('../dist/', import.meta.url).pathname;
 const BASE = '/Repbound/';
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.svg': 'image/svg+xml' };
 
-export function startServer(port = Number(process.env.PORT) || 4173) {
+export function startServer(port = Number(process.env.PORT) || 4173, dir = DIST) {
+  // The update tests swap the served build while a page is open (server.setRoot), like a new deploy.
+  let root = dir.endsWith('/') ? dir : dir + '/';
   const server = createServer(async (req, res) => {
     const url = new URL(req.url ?? '/', 'http://x');
     if (url.pathname === '/' || url.pathname === '/Repbound') {
@@ -34,6 +36,9 @@ export function startServer(port = Number(process.env.PORT) || 4173) {
       res.end('not found');
     }
   });
+  server.setRoot = (d) => {
+    root = d.endsWith('/') ? d : d + '/';
+  };
   return new Promise((resolve) => server.listen(port, '127.0.0.1', () => resolve(server)));
 }
 

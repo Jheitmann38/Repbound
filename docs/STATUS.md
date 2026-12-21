@@ -1,13 +1,43 @@
 # Status
 
-**Current version:** 0.3.0-alpha.2 (deployed to GitHub Pages 2026-12-20) · **Phase:** 3 in progress (part 1 merged: XP ledger + quests) · **Updated:** 2026-12-20
+**Current version:** 0.3.0-alpha.3 on branch `hotfix-update-0.3.0-alpha.3` (not merged, not deployed) · live: 0.3.0-alpha.2 · **Phase:** 3 in progress (part 1 live; part 2A paused for this hotfix) · **Updated:** 2026-12-21
 
 ## Resume here
+- **Hotfix 0.3.0-alpha.3 (update mechanism + hidden developer menu)** is committed on `hotfix-update-0.3.0-alpha.3`, awaiting product QA. Not merged or deployed. Details below.
+- **Phase 3 Part 2A** (achievements + skill-tree presentation) was approved 2026-12-21 and paused before any code: branch `phase3-part2a-achievements` exists locally with no commits. Reviewed package `repbound-character.reviewed.json` was validated (9 quest IDs, each once, catalog `quests-2026-12-20-r2`; level/rank fixtures match `levelFor`/`rankFor`; cosmetic tiers reserved for 2B). Restart 2A from `main` after the hotfix merges.
 - Phase 3, part 1 is merged to `main` with product approval and **deployed** (owner-approved, 2026-12-20, gh-pages `2971a72`, build `0b9f2439fb0c`). Verified live: `version.json` and `sw.js` cache name show the new build; app loads, onboarding skip → Today → Character screen with nine quests.
 - **Owner to check on the iPhone:** the installed app (0.2.0) should show **"Update now"**; tap it, confirm Settings/Character show 0.3.0-alpha.2 and existing history is intact. This is the first update past 0.2.0, so it's the real test of the update path (Q19).
 - Phase 3, part 2 (achievements metadata, avatar cosmetic tiers §8, Progress dashboard §9) is **not started**: wait for product approval.
 - Live app: https://jheitmann38.github.io/Repbound/ (gh-pages branch). Installed phones get an "Update now" banner (hidden during a workout).
 - Owner to check on a real iPhone: the Phase 2 beta steps in `TESTING.md` (check-in → plan → guided workout → effort → finish → Next time).
+
+## Hotfix 0.3.0-alpha.3: updates (2026-12-21)
+Owner report: the installed iPhone app stayed on 0.2.0 after 0.3.0-alpha.2 went live; no "Update now" banner.
+
+**Findings (causes in 0.1.0–0.3.0-alpha.2)**
+1. Update checks ran only on page load. An iOS home-screen app usually resumes from memory without reloading, so it could go days without checking.
+2. "Update ready" was a one-shot window event. If the new worker was found before the banner listened, or was still installing when registration resolved (`reg.installing` was never watched), the announcement was lost. Reproduced against the real 0.2.0 build in Chromium: on one relaunch an update was waiting and no banner showed; it showed on the next.
+3. The banner is hidden during an in-progress workout, with no other hint. A workout left open (Train tab dot) hides the update indefinitely.
+4. New workers precached through the HTTP cache. GitHub Pages lets browsers keep files for 10 minutes, so an install right after a deploy could cache the old `index.html`, which points at deleted JS files.
+
+**Fix (`src/update.ts`, `src/sw.template.js`)**
+- Update state is a small store read from the registration (`reg.waiting`, `reg.installing`, `updatefound`, `statechange`), not from events. Late listeners can't miss it.
+- Checks on launch, on return to the foreground (`visibilitychange`, `pageshow`), and when back online, at most once a minute automatically.
+- Precache uses `cache: 'reload'`; navigation and asset reads use the worker's own cache first; `version.json` always comes from the network.
+- The service worker answers `GET_VERSION` (its cache name = version + build) and `CHECK_SERVER` (fetches `version.json` with `no-store`). App code still makes no network calls itself (privacy audit unchanged).
+- Applying: `SKIP_WAITING` (object and legacy string), wait for `controllerchange` (10 s timeout), reload once. Loop guard: one reload per page, no automatic reload twice within 10 s, never auto-retries. After the reload the app reports "Updated to X (build). Your data is unchanged." or "Still on X. The update didn't apply."
+- Force update: check, apply a waiting worker, or, when the server is newer but no worker appeared, unregister and delete only `repbound-*` shell caches, then reload (only after the server answered, so it's online). IndexedDB is never touched.
+- Updates and restarts are refused during an active workout; Settings says "An update is waiting. It installs after you finish or end your workout."
+
+**Hidden developer menu:** tap "Repbound <version>" in Settings → About five times within 3 s (counter resets after 3 s). Not in navigation. Shows installed version + build, server version + build, service-worker status, last check and last successful check (stored in localStorage, non-personal), messages for success / offline / timeout / failure. Buttons: Check for updates, Force update and restart, Restart app, Copy diagnostics (versions, worker state, check times, display mode, browser string; no workouts, names or settings). No reset, delete or export actions.
+
+**Recovery for installs still on 0.2.0 / 0.3.0-alpha.2** (their own old update code must do the first step; see `DEPLOY.md`): finish or end any open workout → swipe the app away completely → reopen and wait ~10 s on Today → if no banner, close and reopen once more → tap "Update now". Never delete the home-screen icon to "reinstall": on iPhone that deletes all app data. Last resort only after Settings → Export backup.
+
+**Tests (build sandbox, headless Chromium, not iOS)**
+- Typecheck (strict): pass, now actually run. `@types/react` / `@types/react-dom` 19.3 and `csstype` 3.2.4 were linked from their GitHub sources (DefinitelyTyped @ 8f35d69, frenic/csstype) because the sandbox has no npm registry access; nothing was added to the repo.
+- Unit 85/85 (2 new: cache-name parsing, worker status text) · Build · Privacy audit · E2E 20/20 (12 existing + 8 new in `tests/e2e/update.test.mjs`, two real builds A→B: developer menu taps and 3 s reset; check finds a deployed build; fresh launch shows a waiting update with no event; active workout blocks force update and restart, banner hidden; force update reloads exactly once, version and build change, weekly target and history kept; up-to-date force update doesn't reload; offline messages and offline launch; diagnostics copy has no personal data).
+- Real published builds → 0.3.0-alpha.3 (`scripts/verify-legacy-upgrade.mjs`, gh-pages `cf089bb` 0.2.0 and `2971a72` 0.3.0-alpha.2): both upgrade with their own "Update now" and keep data. 0.2.0 needed two relaunches (finding 2).
+- Not tested: real iOS standalone resume behaviour. Owner check on iPhone needed after deploy.
 
 ## Phase 3, part 1: XP ledger and quests (2026-12-20)
 - `src/domain/game/` is pure: `buildLedger(data)` derives every event from raw records each time. XP is **never stored**, so restarts, edits, deletes and imports just recompute, and deterministic event IDs (`workout:<date>`, `weekly:<week>`, `technique:<exercise>`, `checkin:<date>`, `quest:<id>`) make duplicates impossible.
@@ -69,6 +99,8 @@
 - Real iPhone: Phase 1 checks passed (owner, 2026-12-20). **Phase 2 not yet checked on device.**
 
 ## Known gaps / limitations
+- Developer tools run on iOS only after the app has 0.3.0-alpha.3. Older installs update through their old banner first (recovery steps above).
+- Automatic checks cover launch, foreground return and reconnect; there's no periodic timer while the app stays open in the foreground.
 - Deploy build of 0.3.0-alpha.2 ran unit 83/83, build, privacy audit and e2e 12/12; `tsc` typecheck was not re-run in that session (no React type packages offline). Source is identical to the commit that passed strict typecheck.
 - No lockfile and no ESLint yet (no npm registry access in the build sandbox; see ADR-8). `npm run check` has no lint step.
 - Exercise instructions are unreviewed drafts; no images or videos.
@@ -79,6 +111,9 @@
 - Import is replace-only (no merge) by design for V1.
 
 ## Changelog
+### 0.3.0-alpha.3 (2026-12-21, hotfix branch, not deployed)
+- Reliable updates: checks on launch, foreground and reconnect; waiting update read from the registration; fresh precache; safe apply with one reload and a result message; workout protection.
+- Hidden developer menu (five taps on the version): versions and builds, worker status, last checks, check / force update / restart, copy diagnostics.
 ### 0.3.0-alpha.2 (2026-12-20, deployed)
 - Product decisions applied: credited-session wording, minimum target everywhere, "Recovery instead" check-ins, timed holds out of the PR quest, unfinished exposures don't calibrate, forward-only target changes.
 ### 0.3.0-alpha.1 (2026-12-20, branch only)

@@ -1,0 +1,61 @@
+// One-off check (not part of npm run check): an install running an OLD published build upgrades to the current
+// dist/ using only the old build's own update code, and keeps its data.
+// Usage: node scripts/verify-legacy-upgrade.mjs <old-build-dir> [--resume-only]
+// Get an old build with: git archive <gh-pages commit> | tar -x -C <dir>
+import assert from 'node:assert/strict';
+import { chromium } from 'playwright';
+import { startServer } from './serve.mjs';
+
+const oldDir = process.argv[2];
+if (!oldDir) throw new Error('usage: verify-legacy-upgrade.mjs <old-build-dir>');
+const newDir = new URL('../dist/', import.meta.url).pathname;
+const server = await startServer(0, oldDir);
+const base = `http://127.0.0.1:${server.address().port}/Repbound/`;
+const browser = await chromium.launch();
+const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+const page = await context.newPage();
+const log = (m) => console.log(`- ${m}`);
+const versionOnPage = () => page.evaluate(async () => (await caches.keys()).filter((k) => k.startsWith('repbound-')).join(', '));
+try {
+  await page.goto(base);
+  await page.getByRole('button', { name: 'Skip setup' }).click();
+  await page.getByRole('radio', { name: '3', exact: true }).click();
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  await page.reload();
+  log(`old install controlled: ${await page.evaluate(() => !!navigator.serviceWorker.controller)}; caches: ${await versionOnPage()}`);
+
+  server.setRoot(newDir);
+  log('server switched to the new build (like a GitHub Pages deploy)');
+
+  // iOS often resumes the home-screen app without reloading. Old code checks only on page load.
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await page.waitForTimeout(4000);
+  const bannerOnResume = await page.getByText('An update is ready.').count();
+  log(`after a foreground resume with no reload, old code shows the banner: ${bannerOnResume > 0 ? 'yes' : 'no'}`);
+
+  // Fully closing and reopening the app is a fresh load: old code registers and the browser checks sw.js.
+  await page.reload();
+  let banner = page.getByText('An update is ready.');
+  let seen = await banner.waitFor({ timeout: 8000 }).then(() => true, () => false);
+  log(`after relaunch 1: banner ${seen ? 'shown' : 'not shown'}`);
+  if (!seen) {
+    await page.reload();
+    seen = await banner.waitFor({ timeout: 8000 }).then(() => true, () => false);
+    log(`after relaunch 2: banner ${seen ? 'shown' : 'not shown'}`);
+  }
+  assert.ok(seen, 'old build eventually announces the update after a relaunch');
+  await Promise.all([page.waitForEvent('load', { timeout: 15000 }), page.getByRole('button', { name: 'Update now' }).click()]);
+  await page.getByRole('navigation').waitFor();
+  const caches = await versionOnPage();
+  log(`after "Update now": caches ${caches}`);
+  await page.getByRole('navigation').getByRole('link', { name: 'Settings' }).click();
+  const about = await page.getByTestId('app-version').innerText();
+  log(`Settings shows: ${about}`);
+  assert.match(about, /0\.3\.0-alpha\.3/);
+  assert.ok(await page.getByRole('radio', { name: '3', exact: true }).isChecked(), 'weekly target preserved');
+  log('weekly target preserved: yes');
+  console.log('PASS');
+} finally {
+  await browser.close();
+  server.close();
+}

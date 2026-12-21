@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import { useStore } from './data/store.tsx';
 import { go, Icon, useRoute } from './ui/common.tsx';
 import { TodayScreen } from './ui/Today.tsx';
@@ -9,6 +9,9 @@ import { EquipmentScreen, SettingsScreen } from './ui/Settings.tsx';
 import { Onboarding } from './ui/Onboarding.tsx';
 import { ExerciseDetail } from './ui/Exercises.tsx';
 import * as S from './domain/session.ts';
+import { applyUpdate, clearUpdateMessage, setUpdateGuard } from './update.ts';
+import { useUpdate } from './ui/useUpdate.ts';
+import { DeveloperScreen } from './ui/Developer.tsx';
 
 const TABS = [
   { id: 'today', label: 'Today' },
@@ -21,7 +24,10 @@ const TABS = [
 export function App() {
   const { status, error, data, saveError, clearSaveError } = useStore();
   const route = useRoute();
-  const [updateReady, setUpdateReady] = useState<ServiceWorker | null>(null);
+  const update = useUpdate();
+  const inSession = !!S.activeSession(data.sessions);
+  // Updates and restarts are refused while a workout is in progress.
+  setUpdateGuard(() => inSession);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -29,12 +35,6 @@ export function App() {
     root.dataset.reduceMotion = String(data.settings.reduceMotion);
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', data.settings.theme === 'light' ? '#f4efe4' : '#111113');
   }, [data.settings.theme, data.settings.reduceMotion]);
-
-  useEffect(() => {
-    const on = (e: Event) => setUpdateReady((e as CustomEvent<ServiceWorker>).detail);
-    window.addEventListener('repbound:update', on);
-    return () => window.removeEventListener('repbound:update', on);
-  }, []);
 
   // First run goes to onboarding once; skipping or finishing never forces it again.
   useEffect(() => {
@@ -59,25 +59,29 @@ export function App() {
   else if (head === 'progress') screen = <ProgressScreen />;
   else if (head === 'character') screen = <CharacterScreen />;
   else if (head === 'settings' && a1 === 'equipment' && a2) screen = <EquipmentScreen id={a2} />;
+  else if (head === 'settings' && a1 === 'developer') screen = <DeveloperScreen />;
   else if (head === 'settings') screen = <SettingsScreen />;
   else if (head === 'exercise' && a1) screen = <ExerciseDetail id={a1} />;
   else screen = <TodayScreen />;
 
   const activeTab = head === 'exercise' ? 'train' : head;
-  const inSession = !!S.activeSession(data.sessions);
+  const onDevMenu = head === 'settings' && a1 === 'developer';
 
   return (
     <div className="app">
-      {updateReady && !inSession && (
+      {update.waiting && !inSession && !onDevMenu && (
         <div className="banner" role="status">
           <span>An update is ready.</span>
-          <button
-            className="btn primary sm"
-            onClick={() => {
-              updateReady.postMessage('SKIP_WAITING');
-            }}
-          >
-            Update now
+          <button className="btn primary sm" disabled={update.busy === 'applying'} onClick={() => void applyUpdate()}>
+            {update.busy === 'applying' ? 'Updating…' : 'Update now'}
+          </button>
+        </div>
+      )}
+      {update.message && !onDevMenu && update.message.kind !== 'info' && (
+        <div className={`banner ${update.message.kind === 'error' ? 'error' : ''}`} role={update.message.kind === 'error' ? 'alert' : 'status'}>
+          <span>{update.message.text}</span>
+          <button className="btn ghost sm" onClick={clearUpdateMessage}>
+            OK
           </button>
         </div>
       )}
