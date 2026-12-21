@@ -326,23 +326,16 @@ select.text { appearance: none; background-image: linear-gradient(45deg, transpa
 .skill-node.earned::before, .skill-branch:has(.earned) .skill-nodes { border-color: color-mix(in srgb, var(--gold) 45%, var(--line)); }
 
 /* Phase 3 Part 2B: symbolic avatar and muscle-group effort */
-:root { --av-line: #0b0a0c; --av-cloth: #2d2b31; --av-cloth-2: #3a3740; --av-glove: #1e1d21; --av-face: #121114; --av-wrap: #6b5236; --av-ember: #a5452a; --av-ash: #4d4641; --av-coal: #26242a; --av-steel: #5d6470; --av-gold: #d9a74a; --av-gold-2: #f2cd78; }
-:root[data-theme='light'] { --av-line: #1a1714; }
-.avatar { width: 100%; max-width: 230px; height: auto; display: block; margin: 0 auto; overflow: visible; }
-.avatar path, .avatar circle:not(.av-aura) { stroke: var(--av-line); stroke-width: 1.4; stroke-linejoin: round; stroke-linecap: round; }
-.avatar .b-cloth { fill: var(--av-cloth); } .avatar .b-boot { fill: var(--av-cloth-2); } .avatar .b-glove { fill: var(--av-glove); }
-.avatar .b-head { fill: var(--av-face); } .avatar .b-wrapfill { fill: var(--av-cloth-2); } .avatar .b-sash { fill: var(--av-wrap); }
-.avatar .b-ember, .avatar .g-ember { fill: var(--av-ember); }
-.avatar .b-wrap { fill: none; stroke: var(--av-wrap); stroke-width: 2.2; }
-.avatar .b-line, .avatar .g-fold { fill: none; stroke: rgba(0, 0, 0, .45); stroke-width: 1.1; }
-.avatar .b-hi, .avatar .g-hi { fill: rgba(255, 255, 255, .06); stroke: none; }
-.avatar .g-hi-line { fill: none; stroke: rgba(255, 255, 255, .28); stroke-width: 1.4; }
-.avatar .g-trim-line { fill: none; stroke: var(--av-gold); stroke-width: 1.5; }
-.avatar .g-ash { fill: var(--av-ash); } .avatar .g-coal { fill: var(--av-coal); } .avatar .g-mask { fill: var(--av-steel); }
-.avatar .g-steel { fill: var(--av-steel); } .avatar .g-gold, .avatar .g-sun { fill: var(--av-gold); } .avatar .g-star { fill: var(--av-gold-2); stroke-width: .8; }
-.avatar .g-cut { fill: var(--av-cloth); }
-.avatar .av-eyes path { fill: var(--aura); stroke: none; filter: drop-shadow(0 0 2px var(--aura)); }
+:root { --av-body: #45434c; --av-line: #0c0c0e; --av-eyes: #f0c86e; --g-ash: #7a746c; --g-coal: #2a2930; --g-cinder: #a2442f; --g-steel: #a9b2bd; --g-iron: #69707a; --g-iron-dark: #4d535b; --g-sun: #e7b84a; --g-royal: #6a4790; --g-cut: #45434c; }
+:root[data-theme='light'] { --av-body: #cbbfa9; --av-line: #3b352b; --av-eyes: #8a6214; --g-ash: #8f877b; --g-coal: #3a3840; --g-cinder: #b4472f; --g-steel: #8d98a6; --g-iron: #5f6670; --g-iron-dark: #474d55; --g-sun: #c9961c; --g-royal: #6a4790; --g-cut: #cbbfa9; }
+.avatar { width: 100%; max-width: 220px; height: auto; display: block; margin: 0 auto; overflow: visible; }
+.avatar path, .avatar circle:not(.av-aura), .avatar rect { stroke: var(--av-line); stroke-width: 1.5; stroke-linejoin: round; }
+.avatar .av-body * { fill: var(--av-body); }
+.avatar .av-eyes rect { fill: var(--aura); stroke: none; }
 .avatar .av-ground { fill: var(--line); stroke: none; opacity: .7; }
+.avatar .g-ash { fill: var(--g-ash); } .avatar .g-coal { fill: var(--g-coal); } .avatar .g-cinder { fill: var(--g-cinder); }
+.avatar .g-steel { fill: var(--g-steel); } .avatar .g-iron { fill: var(--g-iron); } .avatar .g-iron-dark { fill: var(--g-iron-dark); }
+.avatar .g-sun { fill: var(--g-sun); } .avatar .g-royal { fill: var(--g-royal); } .avatar .g-gold { fill: var(--gold-2); } .avatar .g-cut { fill: var(--g-cut); }
 .avatar.aura-ember { --aura: #c98a52; } .avatar.aura-amber { --aura: #f0b441; } .avatar.aura-steel { --aura: #7fb2e6; }
 .avatar.aura-forge { --aura: #ff7a3d; } .avatar.aura-violet { --aura: #b48cff; } .avatar.aura-radiant { --aura: #ffe08a; }
 .avatar .av-aura { transform-origin: 100px 118px; animation: aura-pulse 4s ease-in-out infinite; }
