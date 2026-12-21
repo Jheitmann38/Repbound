@@ -178,6 +178,19 @@ test('export, malformed import leaves data untouched, valid import restores (Q18
   writeFileSync(`${OUT}bad.json`, '{"format":"repbound-backup","schemaVersion":1,"createdAt":"x"');
   await page.getByTestId('import-input').setInputFiles(`${OUT}bad.json`);
   await page.getByText('Import failed. Nothing was changed.').waitFor();
+  // F-01: a skeleton profile or negative set values are refused too; the existing workout is untouched (checked below).
+  for (const [name, mut, reason] of [
+    ['skeleton-profile', (j) => { j.data.profile = { id: 'profile' }; }, 'profile.restrictions invalid'],
+    ['negative-reps', (j) => { j.data.sessions[0].exercises[0].sets[0].reps = -10; }, 'has negative reps/seconds'],
+  ]) {
+    const j = JSON.parse(exported);
+    mut(j);
+    writeFileSync(`${OUT}${name}.json`, JSON.stringify(j));
+    await page.getByTestId('import-input').setInputFiles(`${OUT}${name}.json`);
+    await page.getByText(reason).waitFor();
+    await page.getByText('Import failed. Nothing was changed.').waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Replace my data' }).count(), 0, `${name}: no replace offered`);
+  }
 
   // Delete the session, then restore it from the valid backup.
   await page.getByRole('navigation').getByRole('link', { name: 'Progress' }).click();

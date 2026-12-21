@@ -78,3 +78,55 @@ test('backup contains no app credentials or remote identifiers', () => {
   const text = serializeBackup(makeBackup(withSessions(), '0.1.0'));
   assert.ok(!/token|password|apikey|secret/i.test(text));
 });
+
+// ---------------------------------------------------------------- F-01 (Grok independent review 034)
+
+test('F-01: skeleton or corrupted profile/settings and invalid numbers are refused before anything is replaced', () => {
+  const good = serializeBackup(makeBackup(withSessions(), '0.3.0'));
+  assert.ok(parseBackup(good).ok);
+  const variant = (mut: (j: any) => void) => {
+    const j = JSON.parse(good);
+    mut(j);
+    return parseBackup(JSON.stringify(j));
+  };
+  const refused: [string, (j: any) => void][] = [
+    ['skeleton profile', (j) => { j.data.profile = { id: 'profile' }; }],
+    ['profile without restrictions', (j) => { delete j.data.profile.restrictions; }],
+    ['profile priorityGroups not a list', (j) => { j.data.profile.priorityGroups = 'chest'; }],
+    ['profile onboarding missing', (j) => { delete j.data.profile.onboarding; }],
+    ['restriction without id', (j) => { j.data.profile.restrictions = [{ exerciseId: 'db_curl' }]; }],
+    ['weekly target reversed', (j) => { j.data.profile.weeklyTarget = { min: 4, max: 2 }; }],
+    ['skeleton settings', (j) => { j.data.settings = { id: 'settings' }; }],
+    ['settings unit invalid', (j) => { j.data.settings.unit = 'stone'; }],
+    ['settings theme invalid', (j) => { j.data.settings.theme = 'blue'; }],
+    ['settings rest zero', (j) => { j.data.settings.defaultRestSec = 0; }],
+    ['negative reps', (j) => { j.data.sessions[0].exercises[0].sets[0].reps = -10; }],
+    ['negative seconds', (j) => { j.data.sessions[0].exercises[0].sets[0].seconds = -5; }],
+    ['negative load', (j) => { j.data.sessions[0].exercises[0].sets[0].load.value = -50; }],
+    ['unknown set type', (j) => { j.data.sessions[0].exercises[0].sets[0].type = 'max'; }],
+    ['target sets missing', (j) => { delete j.data.sessions[0].exercises[0].targetSets; }],
+    ['negative target reps', (j) => { j.data.sessions[0].exercises[0].targetRepsMin = -1; }],
+    ['negative dumbbell', (j) => { j.data.equipment[0].items.push({ id: 'bad', kind: 'dumbbell_fixed', unit: 'lb', weights: [10, -5] }); }],
+    ['dumbbell unit missing', (j) => { j.data.equipment[0].items.push({ id: 'bad', kind: 'dumbbell_fixed', weights: [10] }); }],
+  ];
+  for (const [label, mut] of refused) {
+    const r = variant(mut);
+    assert.equal(r.ok, false, label);
+    assert.ok(!r.ok && r.errors.length > 0, label);
+  }
+  // Zero reps from older builds is kept (it never counts as work, see F-03), and older backups still restore.
+  assert.ok(variant((j) => { j.data.sessions[0].exercises[0].sets[0].reps = 0; }).ok);
+  assert.ok(variant((j) => { j.schemaVersion = 1; delete j.data.measurements; }).ok, 'v1-shaped backup');
+});
+
+test('F-01: parsing never mutates its input or anything stored; the caller replaces only after ok', () => {
+  const d = withSessions();
+  const before = structuredClone(d);
+  const j = JSON.parse(serializeBackup(makeBackup(d, '0.3.0')));
+  j.data.profile = { id: 'profile' };
+  const text = JSON.stringify(j);
+  const r = parseBackup(text);
+  assert.equal(r.ok, false);
+  assert.deepEqual(d, before);
+  assert.equal(text, JSON.stringify(j));
+});

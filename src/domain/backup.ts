@@ -53,6 +53,37 @@ const isStr = (v: unknown): v is string => typeof v === 'string' && v.length > 0
 const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const optNum = (v: unknown) => v === undefined || isNum(v);
 const RIR_BANDS = ['4+', '2-3', '1', '0', 'unknown'];
+const SET_TYPES = ['practice', 'warmup', 'working'];
+const isIso = (v: unknown) => isStr(v) && !Number.isNaN(Date.parse(v));
+const isStrArr = (v: unknown) => Array.isArray(v) && v.every(isStr);
+const isIsoMap = (v: unknown) => isObj(v) && Object.values(v).every(isIso);
+
+/**
+ * F-01: the profile and settings the app reads without checks. Every required field here has existed since
+ * schema v1, so supported older backups still pass; a skeleton or corrupted record is refused before anything
+ * is replaced.
+ */
+function checkProfile(p: Record<string, unknown>, errors: string[]): void {
+  const o = p.onboarding;
+  if (!isObj(o) || !['not_started', 'in_progress', 'skipped', 'complete'].includes(o.status as string) || !isNum(o.step)) errors.push('profile.onboarding invalid');
+  if (!['new', 'some', 'returning', 'unknown'].includes(p.experience as string)) errors.push('profile.experience invalid');
+  if (!isStrArr(p.goals)) errors.push('profile.goals invalid');
+  if (!isStrArr(p.priorityGroups)) errors.push('profile.priorityGroups invalid');
+  if (!Array.isArray(p.restrictions) || p.restrictions.some((r) => !isObj(r) || !isStr(r.id) || (r.exerciseId !== undefined && !isStr(r.exerciseId)) || (r.source !== undefined && r.source !== 'user' && r.source !== 'pain'))) errors.push('profile.restrictions invalid');
+  if (p.sessionMinutes !== undefined && (!isNum(p.sessionMinutes) || p.sessionMinutes <= 0)) errors.push('profile.sessionMinutes invalid');
+  const t = p.weeklyTarget;
+  if (t !== undefined && (!isObj(t) || !isNum(t.min) || !isNum(t.max) || t.min < 0 || t.max < t.min)) errors.push('profile.weeklyTarget invalid');
+  if (p.painReviews !== undefined && !isIsoMap(p.painReviews)) errors.push('profile.painReviews invalid');
+}
+
+function checkSettings(st: Record<string, unknown>, errors: string[]): void {
+  if (st.unit !== 'lb' && st.unit !== 'kg') errors.push('settings.unit invalid');
+  if (st.theme !== 'dark' && st.theme !== 'light') errors.push('settings.theme invalid');
+  if (typeof st.reduceMotion !== 'boolean') errors.push('settings.reduceMotion invalid');
+  if (!isNum(st.defaultRestSec) || st.defaultRestSec <= 0) errors.push('settings.defaultRestSec invalid');
+  if (st.lastExportAt !== undefined && !isIso(st.lastExportAt)) errors.push('settings.lastExportAt invalid');
+  if (st.storagePersisted !== undefined && st.storagePersisted !== null && typeof st.storagePersisted !== 'boolean') errors.push('settings.storagePersisted invalid');
+}
 
 function checkSession(s: unknown, i: number, errors: string[]): void {
   const at = `sessions[${i}]`;
@@ -67,12 +98,17 @@ function checkSession(s: unknown, i: number, errors: string[]): void {
   s.exercises.forEach((e, j) => {
     const ea = `${at}.exercises[${j}]`;
     if (!isObj(e) || !isStr(e.id) || !isStr(e.exerciseId) || !Array.isArray(e.sets)) return void errors.push(`${ea} invalid`);
+    if (!isNum(e.targetSets) || e.targetSets < 0 || !isNum(e.restSec) || e.restSec < 0) errors.push(`${ea} has invalid target sets or rest`);
+    for (const k of ['targetRepsMin', 'targetRepsMax', 'targetSeconds'] as const) if (e[k] !== undefined && (!isNum(e[k]) || (e[k] as number) < 0)) errors.push(`${ea}.${k} invalid`);
     if (e.form !== undefined && e.form !== 'clean' && e.form !== 'breakdown') errors.push(`${ea}.form invalid`);
     e.sets.forEach((x, k) => {
       const sa = `${ea}.sets[${k}]`;
       if (!isObj(x) || !isStr(x.id) || typeof x.completed !== 'boolean') return void errors.push(`${sa} invalid`);
       if (!optNum(x.reps) || !optNum(x.seconds)) errors.push(`${sa} has non-numeric reps/seconds`);
-      if (x.load !== undefined && (!isObj(x.load) || !isNum(x.load.value) || (x.load.unit !== 'lb' && x.load.unit !== 'kg'))) errors.push(`${sa}.load invalid`);
+      // F-01: negative values are never real logged work. Zero is kept (older builds could save it); it never counts (see isLoggedWork).
+      else if ((isNum(x.reps) && x.reps < 0) || (isNum(x.seconds) && x.seconds < 0)) errors.push(`${sa} has negative reps/seconds`);
+      if (x.load !== undefined && (!isObj(x.load) || !isNum(x.load.value) || x.load.value < 0 || (x.load.unit !== 'lb' && x.load.unit !== 'kg'))) errors.push(`${sa}.load invalid`);
+      if (!SET_TYPES.includes(x.type as string)) errors.push(`${sa}.type invalid`);
       if (x.rir !== undefined && !RIR_BANDS.includes(x.rir as string)) errors.push(`${sa}.rir invalid`);
       if (x.form !== undefined && x.form !== 'clean') errors.push(`${sa}.form invalid`);
     });
@@ -98,7 +134,12 @@ function checkEquipment(p: unknown, i: number, errors: string[]): void {
   const at = `equipment[${i}]`;
   if (!isObj(p) || !isStr(p.id) || typeof p.name !== 'string' || !Array.isArray(p.items)) return void errors.push(`${at} invalid`);
   (p.items as unknown[]).forEach((it, j) => {
-    if (!isObj(it) || !isStr(it.id) || !isStr(it.kind)) errors.push(`${at}.items[${j}] invalid`);
+    if (!isObj(it) || !isStr(it.id) || !isStr(it.kind)) return void errors.push(`${at}.items[${j}] invalid`);
+    // F-01: weights the coach steps between must be real, positive numbers.
+    const w = it.kind === 'dumbbell_fixed' ? it.weights : it.kind === 'dumbbell_adjustable' && it.settings !== 'unsure' ? it.settings : undefined;
+    if ((it.kind === 'dumbbell_fixed' || it.kind === 'dumbbell_adjustable') && it.unit !== 'lb' && it.unit !== 'kg') errors.push(`${at}.items[${j}].unit invalid`);
+    if (w !== undefined && (!Array.isArray(w) || w.some((v) => !isNum(v) || v <= 0))) errors.push(`${at}.items[${j}] has invalid weights`);
+    if (it.kind === 'dumbbell_adjustable' && it.maxPerDumbbell !== undefined && (!isNum(it.maxPerDumbbell) || it.maxPerDumbbell <= 0)) errors.push(`${at}.items[${j}].maxPerDumbbell invalid`);
   });
 }
 
@@ -119,8 +160,12 @@ export function parseBackup(text: string): ParseResult {
   const data = raw.data;
   if (!isObj(data)) return { ok: false, errors: [...errors, 'Missing data section.'] };
   if (!isObj(data.profile) || data.profile.id !== 'profile') errors.push('Profile missing.');
-  else checkGameFields(data.profile, errors);
+  else {
+    checkProfile(data.profile, errors);
+    checkGameFields(data.profile, errors);
+  }
   if (!isObj(data.settings) || data.settings.id !== 'settings') errors.push('Settings missing.');
+  else checkSettings(data.settings, errors);
   if (!Array.isArray(data.equipment)) errors.push('Equipment list missing.');
   else data.equipment.forEach((p, i) => checkEquipment(p, i, errors));
   if (!Array.isArray(data.sessions)) errors.push('Session list missing.');
