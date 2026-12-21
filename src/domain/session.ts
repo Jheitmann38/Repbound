@@ -113,7 +113,8 @@ export function removeLastOpenSet(s: Session, instanceId: string): Session {
 }
 
 export function updateSet(s: Session, instanceId: string, setId: string, patch: Partial<Omit<SetRecord, 'id'>>): Session {
-  return mapInstance(s, instanceId, (e) => ({ ...e, sets: e.sets.map((x) => (x.id === setId ? { ...x, ...patch } : x)) }));
+  // F-11: once a movement is stopped for pain, its logged sets are read-only for the session (undo included).
+  return mapInstance(s, instanceId, (e) => (e.painStopped ? e : { ...e, sets: e.sets.map((x) => (x.id === setId ? { ...x, ...patch } : x)) }));
 }
 
 /**
@@ -128,7 +129,7 @@ export function setMovementForm(s: Session, instanceId: string, form: 'clean' | 
 }
 
 export function removeSet(s: Session, instanceId: string, setId: string): Session {
-  return mapInstance(s, instanceId, (e) => ({ ...e, sets: e.sets.filter((x) => x.id !== setId) }));
+  return mapInstance(s, instanceId, (e) => (e.painStopped ? e : { ...e, sets: e.sets.filter((x) => x.id !== setId) }));
 }
 
 export type CompleteResult = { ok: true; session: Session } | { ok: false; reason: 'pain_stopped' | 'missing_value' | 'zero_value' };

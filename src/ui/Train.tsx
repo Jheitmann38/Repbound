@@ -369,6 +369,8 @@ function SetRow({ ctx, def, inst, set, index }: { ctx: LogCtx; def: ExerciseDefi
   void index;
   const same = inst.sets.filter((x) => x.type === set.type && (!def.unilateral || x.side === set.side));
   const n = same.findIndex((x) => x.id === set.id) + 1;
+  // F-11: after a pain stop the logged sets are read-only history for this session (Q06).
+  const locked = !!inst.painStopped;
   return (
     <div className={`set-row ${set.completed ? 'done' : ''}`} role="row">
       <button className={`set-type t-${set.type}`} onClick={cycleType} aria-label={`Set ${n}${set.side ? ' ' + set.side : ''}, type ${set.type}. Tap to change`} disabled={inst.painStopped}>
@@ -383,13 +385,14 @@ function SetRow({ ctx, def, inst, set, index }: { ctx: LogCtx; def: ExerciseDefi
             value={set.load?.value}
             list="known-loads"
             placeholder="wt"
+            disabled={locked}
             onCommit={(v) => upd(v === undefined ? { load: undefined } : { load: { value: v, unit: set.load?.unit ?? unit } })}
           />
           <small>{set.load?.unit ?? unit}{def.convention === 'per_dumbbell' ? '/db' : ''}</small>
         </span>
       )}
       {def.convention === 'band' && (
-        <select className="text band" aria-label={`Band, set ${n}`} value={set.bandLabel ?? ''} onChange={(e) => upd({ bandLabel: e.target.value || undefined })}>
+        <select className="text band" aria-label={`Band, set ${n}`} disabled={locked} value={set.bandLabel ?? ''} onChange={(e) => upd({ bandLabel: e.target.value || undefined })}>
           <option value="">Band…</option>
           {bandLabels(equipment).map((b) => (
             <option key={b} value={b}>{b || 'Unlabeled'}</option>
@@ -399,13 +402,13 @@ function SetRow({ ctx, def, inst, set, index }: { ctx: LogCtx; def: ExerciseDefi
       {def.convention === 'bodyweight' && <span className="bw">BW</span>}
       <span className="field-inline">
         {def.metric === 'reps' ? (
-          <NumField label={`Reps, set ${n}`} value={set.reps} placeholder="reps" onCommit={(v) => upd({ reps: v })} />
+          <NumField label={`Reps, set ${n}`} value={set.reps} placeholder="reps" disabled={locked} onCommit={(v) => upd({ reps: v })} />
         ) : (
-          <NumField label={`Seconds, set ${n}`} value={set.seconds} placeholder="sec" onCommit={(v) => upd({ seconds: v })} />
+          <NumField label={`Seconds, set ${n}`} value={set.seconds} placeholder="sec" disabled={locked} onCommit={(v) => upd({ seconds: v })} />
         )}
         <small>{def.metric === 'reps' ? 'reps' : 's'}</small>
       </span>
-      <button className={`done-btn ${set.completed ? 'on' : ''}`} aria-pressed={set.completed} aria-label={set.completed ? `Set ${n} done. Tap to undo` : `Complete set ${n}`} onClick={() => onComplete(inst, set)} disabled={inst.painStopped && !set.completed}>
+      <button className={`done-btn ${set.completed ? 'on' : ''}`} aria-pressed={set.completed} aria-label={set.completed ? `Set ${n} done. Tap to undo` : `Complete set ${n}`} onClick={() => onComplete(inst, set)} disabled={locked}>
         <Icon name="check" />
       </button>
       {unknownLoad && <p className="row-note">Not one of your listed weights. Check your equipment.</p>}

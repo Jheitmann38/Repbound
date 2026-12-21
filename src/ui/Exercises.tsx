@@ -4,21 +4,20 @@ import { EXERCISES, getExercise, MUSCLE_LABEL, PATTERN_LABEL, type ExerciseDefin
 import { exerciseAvailability, REQUIREMENT_LABEL } from '../domain/equipment.ts';
 import { Confirm, Icon, Screen, Sheet } from './common.tsx';
 import { nowIso } from '../domain/util.ts';
+import { painFlagged, pickerGroups } from '../domain/coach/index.ts';
 
 export function ExercisePicker({ open, onClose, onPick }: { open: boolean; onClose: () => void; onPick: (id: string) => void }) {
   const { data } = useStore();
   const equipment = useActiveEquipment();
   const [q, setQ] = useState('');
   const [pending, setPending] = useState<ExerciseDefinition | null>(null);
-  const restricted = useMemo(() => new Set(data.profile.restrictions.flatMap((r) => (r.exerciseId ? [r.exerciseId] : []))), [data.profile.restrictions]);
+  const marked = useMemo(() => new Set(data.profile.restrictions.flatMap((r) => (r.exerciseId ? [r.exerciseId] : []))), [data.profile.restrictions]);
+  // F-04: a pain report in any workout (not yet reviewed) warns here too, even if its restriction entry is gone (Q25).
+  const pained = useMemo(() => new Set(EXERCISES.filter((e) => painFlagged(data.sessions, data.profile, e.id)).map((e) => e.id)), [data.sessions, data.profile]);
+  const restricted = useMemo(() => new Set([...marked, ...pained]), [marked, pained]);
 
   const list = EXERCISES.filter((e) => !q || e.name.toLowerCase().includes(q.toLowerCase()) || e.primary.some((m) => MUSCLE_LABEL[m].toLowerCase().includes(q.toLowerCase())));
-  const groups = { available: [] as ExerciseDefinition[], restricted: [] as ExerciseDefinition[], unavailable: [] as ExerciseDefinition[] };
-  for (const e of list) {
-    if (restricted.has(e.id)) groups.restricted.push(e);
-    else if (exerciseAvailability(e, equipment).available) groups.available.push(e);
-    else groups.unavailable.push(e);
-  }
+  const groups = pickerGroups(list, equipment, restricted);
   const safeAlternatives = (e: ExerciseDefinition) =>
     e.alternatives.map(getExercise).filter((a): a is ExerciseDefinition => !!a && !restricted.has(a.id) && exerciseAvailability(a, equipment).available);
 
@@ -50,7 +49,7 @@ export function ExercisePicker({ open, onClose, onPick }: { open: boolean; onClo
                   <span className="pick-name">
                     <Icon name="alert" size={16} /> {e.name}
                   </span>
-                  <span className="pick-meta">You marked this movement to avoid</span>
+                  <span className="pick-meta">{pained.has(e.id) ? 'You reported pain with this movement' : 'You marked this movement to avoid'}</span>
                 </button>
               </li>
             ))}
@@ -74,7 +73,7 @@ export function ExercisePicker({ open, onClose, onPick }: { open: boolean; onClo
       )}
       <Confirm
         open={!!pending}
-        title="You marked this to avoid"
+        title={pending && pained.has(pending.id) ? "You reported pain with this" : "You marked this to avoid"}
         danger
         confirmLabel="Add anyway"
         onCancel={() => setPending(null)}
@@ -82,7 +81,9 @@ export function ExercisePicker({ open, onClose, onPick }: { open: boolean; onClo
         body={
           pending && (
             <>
-              <p>You marked <strong>{pending.name}</strong> as a movement to avoid. Don't train through pain.</p>
+              <p>
+                {pained.has(pending.id) ? <>You reported pain with <strong>{pending.name}</strong>.</> : <>You marked <strong>{pending.name}</strong> as a movement to avoid.</>} Don't train through pain.
+              </p>
               {safeAlternatives(pending).length > 0 && (
                 <>
                   <p>Pain-free alternatives you can do with your equipment:</p>

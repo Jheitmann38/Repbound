@@ -177,6 +177,7 @@ export function NumField(props: {
   className?: string;
   list?: string;
   min?: number;
+  disabled?: boolean;
 }) {
   const [text, setText] = useState(props.value === undefined ? '' : String(props.value));
   const focused = useRef(false);
@@ -196,6 +197,7 @@ export function NumField(props: {
       inputMode={props.decimal ? 'decimal' : 'numeric'}
       pattern={props.decimal ? '[0-9]*[.,]?[0-9]*' : '[0-9]*'}
       aria-label={props.label}
+      disabled={props.disabled}
       placeholder={props.placeholder}
       list={props.list}
       value={text}

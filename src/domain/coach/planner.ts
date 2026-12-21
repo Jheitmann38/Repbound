@@ -88,6 +88,21 @@ export interface PlanInput {
 }
 
 /** True when the movement's most recent exposure was stopped for pain and the user hasn't cleared it since. */
+/**
+ * Manual exercise picker groups (F-04). Equipment comes first (Q10): a movement the active equipment can't
+ * support is never offered, even if it's also restricted. Restricted = marked to avoid or pain-flagged; those
+ * stay addable only through the Q25 warning with safe alternatives.
+ */
+export function pickerGroups(list: ExerciseDefinition[], equipment: EquipmentProfile | undefined, restricted: ReadonlySet<string>): { available: ExerciseDefinition[]; restricted: ExerciseDefinition[]; unavailable: ExerciseDefinition[] } {
+  const groups = { available: [] as ExerciseDefinition[], restricted: [] as ExerciseDefinition[], unavailable: [] as ExerciseDefinition[] };
+  for (const e of list) {
+    if (!exerciseAvailability(e, equipment).available) groups.unavailable.push(e);
+    else if (restricted.has(e.id)) groups.restricted.push(e);
+    else groups.available.push(e);
+  }
+  return groups;
+}
+
 export function painFlagged(sessions: Session[], profile: Profile, exerciseId: string): boolean {
   const last = exposuresOf(sessions, exerciseId, undefined, { includeAbandoned: true }).find((e) => e.inst.painStopped); // pain counts from any workout, abandoned included
   if (!last) return false;
@@ -99,7 +114,9 @@ function exclusionFor(def: ExerciseDefinition, input: PlanInput, a: ReadinessAss
   if (!exerciseAvailability(def, input.equipment).available) return 'UNAVAILABLE';
   if (input.profile.restrictions.some((r) => r.exerciseId === def.id)) return 'RESTRICTED_EXCLUDED';
   if (painFlagged(input.sessions, input.profile, def.id)) return 'PAIN_EXCLUDED';
-  if (a.painExerciseIds.includes(def.id) || def.primary.some((m) => a.painRegions.includes(m))) return 'PAIN_EXCLUDED';
+  // Pain (F-08): leave out anything that works the painful area, as a primary or a secondary mover. Soreness
+  // (below) stays primary-only: it limits hard direct work, it isn't a stop.
+  if (a.painExerciseIds.includes(def.id) || [...def.primary, ...(def.secondary ?? [])].some((m) => a.painRegions.includes(m))) return 'PAIN_EXCLUDED';
   if (def.primary.some((m) => a.avoidRegions.includes(m))) return 'SORE_REGION_AVOIDED';
   return null;
 }

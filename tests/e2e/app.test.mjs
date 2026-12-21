@@ -157,6 +157,9 @@ test('pain stop removes remaining sets of that movement (Q06)', async () => {
   await curl.getByText('Stopped for pain').waitFor();
   assert.equal(await curl.getByRole('button', { name: 'Complete set 3' }).count(), 0);
   assert.equal(await curl.getByRole('button', { name: /Set \d done/ }).count(), 2);
+  // F-11: logged sets are read-only after the stop (no edits, no undo).
+  for (const name of ['Weight per dumbbell, set 1', 'Reps, set 1', 'Reps, set 2']) assert.equal(await curl.getByLabel(name).isDisabled(), true, name);
+  assert.equal(await curl.getByRole('button', { name: /Set 1 done/ }).isDisabled(), true);
 });
 
 test('finish partial; history shows it', async () => {
