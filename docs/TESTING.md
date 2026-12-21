@@ -10,7 +10,14 @@
 
 Phase 4 adds an **accessibility probe** to the e2e suite (`tests/e2e/a11y.mjs`): accessible names from Chromium's accessibility tree, WCAG AA text contrast, 24×24 px and 44×44 CSS px targets, visible keyboard focus, `lang`, one `h1` and no overflow, on every tab in light and dark at 320/390/430 px. It writes `test-results/a11y-report.json`.
 
-`npm run check` runs all of them. Screenshots land in `test-results/` (git-ignored).
+Relay 045 adds `tests/e2e/hardening.test.mjs` (imports, injected storage failures, dialogs, announcements, runtime CSP; each in its own isolated context) and `tests/unit/privacy.test.ts` (the static scan against inert text).
+
+**One-off scripts, not part of `npm run check`** (run `npm run build` first; get old builds with `git archive <gh-pages commit> | tar -x -C <dir>`):
+- `node scripts/verify-legacy-upgrade.mjs <old-build-dir>`: an old install updates itself and keeps its data.
+- `node scripts/verify-legacy-backups.mjs <old-build-dir>...`: backups exported by old builds import unchanged.
+- `node scripts/benchmark.mjs [samples]`: timings with 0, 52 and 104 weeks of fictional history. About 5 minutes for 20 samples; close other programs first.
+
+`npm run check` runs everything in the table. Screenshots land in `test-results/` (git-ignored).
 
 **Other browsers:** set `REPBOUND_E2E_CHANNEL` to run the e2e suites in an installed Playwright channel, e.g. PowerShell `$env:REPBOUND_E2E_CHANNEL='msedge'; npm run test:e2e` (Windows Edge). Unset = bundled Chromium.
 

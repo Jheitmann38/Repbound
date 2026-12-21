@@ -85,13 +85,53 @@ Source: `grok-relay/independent-review-034.md`, audited `98ae874` and `7a6e50b`.
 | F-11 | Low | Yes (code) | **Fixed.** After a pain stop, weight, reps/seconds, band and undo are disabled; `updateSet`/`removeSet`/`uncompleteSet` are no-ops on that movement. | `e5aea21` | unit `review` F-11 (fails before fix); e2e Q06 fields and undo disabled |
 | F-12 | Low | Yes (code) | **Fixed.** "Delete everything" disabled until DELETE is typed, with a hint; "Export backup first" inside the sheet. | `a2e917d` | e2e delete-all flow (cancelled; no data deleted) |
 
-**Review blind spots (section 4) after relay 037:** 1 active-workout probe and ARIA structure: done (034 + F-07); focus trapping in dialogs and `aria-live` announcements are still not checked. 2–6: covered by the tests above. **Still open:** 7 (performance with 1–2 years of logs), 8 (privacy audit doesn't scan `<img>`/`<iframe>` sources; CSP `img-src 'self' data: blob:` already blocks remote images), 9 (no test for the storage-full banner).
+**Review blind spots (section 4) after relay 037:** 1 active-workout probe and ARIA structure: done (034 + F-07); focus trapping in dialogs and `aria-live` announcements are still not checked. 2–6: covered by the tests above. **Closed in relay 045:** focus and announcements (1), 7 (performance with 1–2 years of logs), 8 (`<img>`/`<iframe>` scan), 9 (storage-full banner).
 
 ## F-06 follow-up: nearest listed weight (relay 041)
 - **Reproduced at `9556b9b`** (Grok 040, ChatGPT 041): 45.36 kg → 99 lb, 100 lb → 45 kg (45.36 listed), 50 lb → 22.5 kg (22.7 listed). Effects: an "increase" to the dumbbell already in hand, and step-downs that were missing or skipped a weight.
 - **Rule (`coach-1.2.1`, `inEquipmentUnit`):** among listed weights within 1.5% (of the listed weight, unchanged, inclusive), the nearest to the converted load wins, whatever the list order. **Exact tie → the lighter weight** (conservative; distances within 1e-9 count as equal). No match → plain conversion. Same-unit loads and raw logged values are unchanged.
 - **Evidence:** `tests/unit/load-match.test.ts` (9 tests): all six reviewed 039 fixtures, both directions, reversed/rotated lists, tolerance edges, ties, no match, same unit, `recommend()` increase / below range / return after a break / repeated breakdown, `practiceAdvice()`, the Q04 form gate and the load-jump guard on a matched load.
-- **Tracked separately (not in this fix):** 040's Low backup-hardening notes and the open blind spots above (`TASKS.md`).
+- 040's backup-hardening notes and the open blind spots above were closed in relay 045 (next section).
+
+## Outstanding engineering QA (relay 045)
+All data fictional, in isolated browser contexts. Failures were injected into the page's own IndexedDB calls; no disk was filled.
+
+**1. Imports and storage integrity**
+- **Refused, with the field named, before any replacement:** malformed rest timer; missing or malformed time zone, title, `createdAt`, `updatedAt`; malformed `startedAt`/`endedAt`/`completedAt`; impossible dates; unknown side; missing or unknown load convention; unknown equipment kind; malformed notes, flags, readiness regions, plan or coach advice; numbers above 1e9.
+- **Kept on purpose, unchanged:** an exercise ID this build doesn't know (shown by its ID with the recorded sets, in history and in an open workout); a time zone name this browser doesn't know; everything the app itself can save, such as a blank band label (a new band starts blank), a cleared workout name, fractional reps. Two existing checks were too strict and refused the app's own backups: default rest 0 and max per dumbbell 0. Both import now.
+- **Found and fixed: a restore could have lost data.** If a write threw immediately part-way through `replaceAll`, the browser would still commit the clears before it. Reproduced on the old code with an injected error (stored workouts gone); not known to be reachable with a validated file. Every multi-record write now aborts as a whole.
+- **Non-finite loads (Grok 044):** never match a dumbbell; the coach treats them as missing data. `coach-1.2.2`.
+- **Evidence:** unit `backup` 045 (23 refused variants, 9 kept, schema v1–v6), `load-match` 045; e2e `hardening` (6 malformed files leave storage identical; restore rolls back for immediate, quota and generic failures; unknown exercise). `scripts/verify-legacy-backups.mjs`: backups exported by the real 0.1.0, 0.2.0, alpha.2, alpha.3 and alpha.4 builds import with identical workouts, including an open one with a rest timer.
+
+**2. Failed saves, privacy scan, dialogs**
+- **Failed saves:** the banner now has **Try again**, which saves only the records that failed, as they are now, so an older version can't come back. A later successful save of the same record clears it. A full disk could be reported as a generic error; fixed. "Delete all" failing is announced inside its sheet. A failed cleanup of an old draft no longer drops the new plan. An export made while a save is failing contains what is on screen, including the unsaved change.
+- **Privacy:** `scripts/privacy-scan.mjs` flags external and protocol-relative image, frame, media, `srcSet`, `poster`, `object` and CSS URLs in source, `public/` and the build (literal URLs only). A separate e2e shows the page's CSP blocks an external image, `srcset` and frame at runtime with no request made.
+- **Dialogs:** Tab and Shift+Tab wrap; Escape dismisses; focus returns to the opener, or to the screen title when the opener is gone; focus stays inside when the content changes. Three dialogs are driven by keyboard; all share one component.
+- **Announcements:** the end of a rest is announced once, never the countdown; toasts, save failures and a successful retry use live regions. Verified as DOM changes in live regions, not with a screen reader.
+
+**3. Performance with 1–2 years of history** (`node scripts/benchmark.mjs 20`)
+Build `bd2a356ee4c1`, headless Chromium on Linux, 2 × Xeon 2.10 GHz, 20 samples, **median / p95 in ms**. Complete weeks, 4 workouts a week, 6 exercises × 3 sets. Cold launch restarts the browser process for every sample with the app already installed. "4×" is Chromium's CPU slowdown, a rough stand-in for a slower device, **not an iPhone measurement**. No pass/fail limits are set.
+
+| History | CPU slowdown | Cold launch | Open Progress | Switch range | Tap to log: shown | Tap to log: stored |
+|---|---|---|---|---|---|---|
+| Empty | 1× | 111 / 162 | 9 / 12 | 29 / 31 | 14 / 16 | 7 / 16 |
+| Empty | 4× | 428 / 464 | 28 / 50 | 25 / 32 | 31 / 43 | 32 / 46 |
+| 52 weeks (208 workouts, 3,744 sets) | 1× | 158 / 176 | 78 / 104 | 47 / 60 | 14 / 18 | 10 / 16 |
+| 52 weeks | 4× | 500 / 570 | 397 / 501 | 214 / 286 | 39 / 53 | 44 / 58 |
+| 104 weeks (416 workouts, 7,488 sets) | 1× | 179 / 199 | 140 / 185 | 89 / 144 | 14 / 19 | 11 / 19 |
+| 104 weeks | 4× | 607 / 688 | 639 / 934 | 339 / 562 | 54 / 70 | 55 / 71 |
+
+- Logging a set stays close to the empty app: at 104 weeks and 4× it takes 54 ms (median) against 31 ms.
+- Progress grows with history because it renders every record and the whole workout list at once; it is the slowest screen (639 ms median, 934 ms p95 at 104 weeks and 4×). Usable as it is. Loading older history on demand would be the first thing to try if it feels slow on the iPhone.
+- Checked with the data: 208/416 workouts and 3,744/7,488 sets; 104 training days in the last 26 complete weeks (the app shows 100, because its range includes the current, empty week); every record link opens a stored workout; history lists them all.
+
+**Upgrades:** 0.2.0, alpha.3 and alpha.4 → current 3/3 each, alpha.2 → current 20/20, data kept. The script first failed now and then from alpha.2, on the previous commit too. Cause: builds before alpha.3 reload themselves once on first install and can miss one update announcement (both fixed in alpha.3; the current build self-reloaded 0 of 80 times). The script now waits and allows several relaunches.
+
+**Outstanding risks**
+- If a save has failed and hasn't been retried, closing or restarting the app loses that one change; an app update restart doesn't check for it yet.
+- Injected failures may not match exactly how iOS Safari reports a full disk.
+- Two open tabs can still overwrite each other's equipment or measurement lists (last save wins; unchanged).
+- iPhone-only: VoiceOver, Larger Text, safe areas, install/offline/reopen, real speed.
 
 ## Commands run
 `npm ci` · `npx playwright install chromium-headless-shell` · `npm run check` (typecheck; unit 135/135; build; privacy audit; e2e 24/24) · `node scripts/verify-legacy-upgrade.mjs <gh-pages 88750ad>` PASS · `… <gh-pages 5f9c2da>` PASS · `diff -rq dist <gh-pages 5f9c2da>` (on `98ae874`, before the CSS fix): identical.

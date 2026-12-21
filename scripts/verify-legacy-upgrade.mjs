@@ -21,7 +21,12 @@ const log = (m) => console.log(`- ${m}`);
 const versionOnPage = () => page.evaluate(async () => (await caches.keys()).filter((k) => k.startsWith('repbound-')).join(', '));
 try {
   await page.goto(base);
+  // Builds before alpha.3 reload themselves once when their first service worker takes control; a tap just before
+  // that is lost. Let it happen first.
+  await page.evaluate(() => navigator.serviceWorker.ready).catch(() => undefined);
+  await page.waitForTimeout(1500);
   await page.getByRole('button', { name: 'Skip setup' }).click();
+  await page.getByRole('navigation').getByRole('link', { name: 'Settings' }).click();
   await page.getByRole('radio', { name: '3', exact: true }).click();
   // Older builds save asynchronously: wait until the choice is visibly applied and give the write time to land,
   // then confirm it survived a reload before upgrading (QA 2026-12-21: alpha.2 could reload before the save).
@@ -48,13 +53,14 @@ try {
   // Fully closing and reopening the app is a fresh load: old code registers and the browser checks sw.js.
   await page.reload();
   // From 0.3.0-alpha.3 Settings also says "An update is ready…", so match the banner's first occurrence only.
-  let banner = page.getByText('An update is ready.').first();
-  let seen = await banner.waitFor({ timeout: 8000 }).then(() => true, () => false);
-  log(`after relaunch 1: banner ${seen ? 'shown' : 'not shown'}`);
-  if (!seen) {
-    await page.reload();
+  // Builds before alpha.3 can lose their one-time announcement on any single launch (their known bug, fixed in
+  // alpha.3; DEPLOY.md tells the user to reopen), so allow several relaunches and report how many it took.
+  const banner = page.getByText('An update is ready.').first();
+  let seen = false;
+  for (let i = 1; i <= 6 && !seen; i++) {
+    if (i > 1) await page.reload();
     seen = await banner.waitFor({ timeout: 8000 }).then(() => true, () => false);
-    log(`after relaunch 2: banner ${seen ? 'shown' : 'not shown'}`);
+    log(`after relaunch ${i}: banner ${seen ? 'shown' : 'not shown'}`);
   }
   assert.ok(seen, 'old build eventually announces the update after a relaunch');
   await Promise.all([page.waitForEvent('load', { timeout: 15000 }), page.getByRole('button', { name: 'Update now' }).first().click()]);
@@ -68,6 +74,10 @@ try {
   assert.ok(await page.getByRole('radio', { name: '3', exact: true }).isChecked(), 'weekly target preserved');
   log('weekly target preserved: yes');
   console.log('PASS');
+} catch (e) {
+  // Say where the page was, so a failure can be told apart from data loss.
+  console.log(`FAIL at ${page.url()}\n${(await page.locator('body').innerText().catch(() => '')).slice(0, 400)}`);
+  throw e;
 } finally {
   await browser.close();
   server.close();

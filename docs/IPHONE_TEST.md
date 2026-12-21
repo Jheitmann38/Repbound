@@ -9,6 +9,8 @@ For the owner, on the iPhone that already has Repbound installed. About 20 minut
 - If anything looks wrong (missing history, wrong numbers), **stop**, don't import anything, and report what you saw.
 - The test workout in step 3 is a real entry in your history. Log something you actually did, or end a short session with **End workout → "Ended early, save what I did"**.
 
+**Still to do (2026-12-21):** steps 1–2 (update and history check), 3–6 (timer, close/reopen, offline, finish), 9–12 (Larger Text, VoiceOver, screen edges, storage request). **Done:** export to Files and restore (relay 035), so skip step 8 and don't repeat a restore on real data. Do step 0 first anyway. With VoiceOver on (step 10), also open **End workout** in a workout: the reading should stay inside the sheet, and after closing it should return to the button.
+
 Record each step as ✅ / ❌ / ⚠ with a short note (and a screenshot if something looks off). Screenshots must not be committed to the repo.
 
 | # | Do this | Expect | Covers |
