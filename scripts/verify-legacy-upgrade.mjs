@@ -4,12 +4,14 @@
 // Get an old build with: git archive <gh-pages commit> | tar -x -C <dir>
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { startServer } from './serve.mjs';
 
 const oldDir = process.argv[2];
 if (!oldDir) throw new Error('usage: verify-legacy-upgrade.mjs <old-build-dir>');
 const newDir = fileURLToPath(new URL('../dist/', import.meta.url));
+const expected = JSON.parse(readFileSync(new URL('../dist/version.json', import.meta.url), 'utf8')).version;
 const server = await startServer(0, oldDir);
 const base = `http://127.0.0.1:${server.address().port}/Repbound/`;
 const browser = await chromium.launch();
@@ -45,7 +47,8 @@ try {
 
   // Fully closing and reopening the app is a fresh load: old code registers and the browser checks sw.js.
   await page.reload();
-  let banner = page.getByText('An update is ready.');
+  // From 0.3.0-alpha.3 Settings also says "An update is ready…", so match the banner's first occurrence only.
+  let banner = page.getByText('An update is ready.').first();
   let seen = await banner.waitFor({ timeout: 8000 }).then(() => true, () => false);
   log(`after relaunch 1: banner ${seen ? 'shown' : 'not shown'}`);
   if (!seen) {
@@ -54,14 +57,14 @@ try {
     log(`after relaunch 2: banner ${seen ? 'shown' : 'not shown'}`);
   }
   assert.ok(seen, 'old build eventually announces the update after a relaunch');
-  await Promise.all([page.waitForEvent('load', { timeout: 15000 }), page.getByRole('button', { name: 'Update now' }).click()]);
+  await Promise.all([page.waitForEvent('load', { timeout: 15000 }), page.getByRole('button', { name: 'Update now' }).first().click()]);
   await page.getByRole('navigation').waitFor();
   const caches = await versionOnPage();
   log(`after "Update now": caches ${caches}`);
   await page.getByRole('navigation').getByRole('link', { name: 'Settings' }).click();
   const about = await page.getByTestId('app-version').innerText();
   log(`Settings shows: ${about}`);
-  assert.match(about, /0\.3\.0-alpha\.3/);
+  assert.ok(about.includes(expected), `Settings shows the new version ${expected}`);
   assert.ok(await page.getByRole('radio', { name: '3', exact: true }).isChecked(), 'weekly target preserved');
   log('weekly target preserved: yes');
   console.log('PASS');

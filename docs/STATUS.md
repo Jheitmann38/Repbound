@@ -1,9 +1,14 @@
 # Status
 
-**Release:** 0.3.0-alpha.4 — Phase 3 approved at d5a965d. Owner authorized publication after backup. Verify the live version and build after publishing.
+**Live:** 0.3.0-alpha.4 (`main` @ `98ae874`, gh-pages `5f9c2da`, build `a85fd3a9d217`), deployed 2026-12-21 by the release run (relay 032) after the owner approved and a PC backup was verified. · **Branch `relay-dev`:** fast-forwarded to `main`, then Phase 4 audit work (not merged, not deployed) · **Phase:** 4 in progress · **Updated:** 2026-12-21
 
 ## Resume here
-- Phase 3 passed Windows Edge QA (135 unit, 23 browser). Next is the Phase 4 acceptance audit, accessibility checks, iPhone update and restore verification, and release notes.
+- **Deployment recorded (relay 032):** Phase 3 approved at `d5a965d` (relay 031); `main` `98ae874` = `d5a965d` + version bump and docs. A clean build of `98ae874` is byte-identical to gh-pages `5f9c2da`. iPhone update and history check after this deploy: **pending** (owner, `IPHONE_TEST.md` steps 0–2).
+- **Phase 4 audit started (relay 033):** results in `docs/QA-AUDIT.md`. 22 of 26 pass on automated evidence. Q04 has a gap (poor form isn't an input, so it can't block a load increase: product decision needed). Q19 and Q21 pass their automated parts with device checks pending; Q24 is device-only and pending.
+- **Accessibility:** new automated probe (`tests/e2e/a11y.mjs`, e2e "accessibility probe…"): names, AA contrast, 24 px targets, visible focus, lang/h1, overflow on every tab, light/dark, 320/390/430 px. Fixed light-theme gold contrast (`--gold #6e4d0e`, `--gold-2 #7d5812`). Advisory: some 40 px secondary controls are under Apple's 44 pt guideline (product to decide).
+- **Upgrade check:** `scripts/verify-legacy-upgrade.mjs` now matches the banner when Settings shows the same text and checks the version from `dist/version.json`; published alpha.3 and alpha.4 installs upgrade and keep data.
+- **Docs added:** `QA-AUDIT.md`, `RELEASE_NOTES.md`, `IPHONE_TEST.md` (safe real-iPhone script: backup first, no deletions, restore by re-importing the same backup).
+- Version on `relay-dev` stays 0.3.0-alpha.4 (build hash differs from live because of the CSS fix); bump when a release is approved.
 
 ## Earlier development notes
 - **Relay:** ChatGPT (product/QA), Claude (engineering) and Grok (review) coordinate through numbered files; see `RELAY.md` in the owner's relay folder. Code work happens on `relay-dev`; only the owner approves merging to `main`.
@@ -155,6 +160,8 @@ Owner report: the installed iPhone app stayed on 0.2.0 after 0.3.0-alpha.2 went 
 
 ## Changelog
 ### Unreleased (`relay-dev`)
+- Phase 4: light-theme gold contrast raised to WCAG AA; automated accessibility probe; Q01–Q26 audit, release notes and iPhone test script.
+### 0.3.0-alpha.4 (2026-12-21, deployed; `main` 98ae874, gh-pages 5f9c2da, build a85fd3a9d217)
 - Progress dashboard: weekly training consistency (4/12/26 weeks), all-time exercise records with dates, units and source workouts, optional body weight / estimated body fat / estimated lean mass with charts, raw entries, correction and removal. Schema v5 (additive).
 - Phase 3 Part 2B: layered avatar with supplied artwork, gear tiers, muscle-group effort.
 - Phase 3 Part 2A: achievement metadata and skill tree (four branches, nine achievements with earned/locked state and unlock requirements), derived from the XP ledger.

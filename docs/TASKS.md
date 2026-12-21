@@ -55,13 +55,22 @@
   - [x] Relay 029 fix: heaviest load by rep range per exercise/side (exercise range below/within/above, descriptive 1–5/6–12/13+ fallback); same eligibility and earliest-tie rules; unit tests for the 25×5/20×10/20×15 repro, boundaries, ties, exclusions, sides, deletion/edit/restore; e2e row + source link. Awaiting QA.
 
 ## Phase 4: QA & release candidate
-- [ ] Full Q01–Q26 audit, real-iPhone beta script, release notes
+- [x] Record Phase 3 deployment (0.3.0-alpha.4, main 98ae874, gh-pages 5f9c2da; clean build byte-identical to gh-pages)
+- [x] Q01–Q26 audit with evidence (`docs/QA-AUDIT.md`, relay 033)
+- [x] Automated accessibility probe (names, AA contrast, 24 px targets, focus, lang/h1, overflow; 320/390/430, light/dark, all tabs) + light-theme contrast fix
+- [x] Release notes (`docs/RELEASE_NOTES.md`) and safe real-iPhone script (`docs/IPHONE_TEST.md`)
+- [x] Legacy upgrade script: alpha.3 and alpha.4 installs → current build, data kept
+- [ ] Product decision: Q04 poor form as a progression gate (gap)
+- [ ] Product decision: 44 pt sizing for 40 px secondary controls (advisory)
+- [ ] Owner: iPhone script results (Q19 update to alpha.4, Q21 VoiceOver/Larger Text/safe areas, Q24)
+- [ ] Release candidate build and owner approval to publish
 
-## QA status (through Phase 3, part 2A)
+## QA status (Phase 4 audit 2026-12-21; details in `QA-AUDIT.md`)
 | ID | Status |
 |---|---|
 | Q01 | ✅ unit: calibration from lightest listed load; unsure adjustables add no loads; plans use listed loads only |
-| Q02–Q04 | ✅ unit: 15→16 lb with low-end reps; 15→20 held with labelled option; RIR 0 / unknown / unfinished → hold |
+| Q02–Q03 | ✅ unit: 15→16 lb with low-end reps; 15→20 held with labelled option |
+| Q04 | ◐ unit: RIR 0 / unknown / unfinished → hold. Gap: poor form isn't an input, so it can't block promotion (product decision) |
 | Q05 | ✅ unit (no progression from 2 of 3 sets; guided resumes at the open set) + e2e (reload restore) |
 | Q06 | ✅ unit (excluded until cleared) + e2e (pain stop, coach omits it, Settings entry); unit: pain-flagged sets and pain-stopped movements earn no XP or quest progress |
 | Q07–Q09 | ✅ unit + e2e: recovery/soreness/unwell tiers; no make-up volume; 2-week return; 10-minute short plan with honest estimate |
@@ -73,12 +82,12 @@
 | Q16 | ✅ unit + e2e: guided ↔ list keep set IDs, completion, timer |
 | Q17 | ✅ e2e reload/offline; timer from stored end time |
 | Q18 | ✅ unit (9 malformed cases + 13 measurement cases, v1–v4 → v5) + e2e round-trip incl. measurements |
-| Q19 | ◐ e2e: update between two real builds keeps data, one reload, blocked mid-workout; 0.2.0 and 0.3.0-alpha.2 published builds upgrade to 0.3.0-alpha.3 (script). iPhone check pending |
+| Q19 | ◐ e2e: update between two real builds keeps data, one reload, blocked mid-workout; published 0.3.0-alpha.3 and 0.3.0-alpha.4 builds upgrade to the current build and keep data (script, Phase 4). iPhone update to alpha.4 pending
 | Q20 | ✅ unit: canonical load preserved; lb history stays lb under kg display; guardrail in kg |
-| Q21 | ◐ e2e 320/390 px dark/light, no overflow (incl. skill tree, avatar, gear, effort); reduced motion stops the aura; full accessibility audit in Phase 4 |
-| Q22 | ✅ privacy audit + e2e no off-origin requests |
+| Q21 | ◐ e2e accessibility probe (names, AA contrast, 24 px targets, focus, lang/h1, overflow) on every tab, light/dark, 320/390/430 px; reduced motion stops the aura. VoiceOver, Larger Text, real safe areas pending on iPhone |
+| Q22 | ✅ privacy audit + e2e no off-origin requests; published gh-pages byte-identical to the audited build |
 | Q23 | ✅ unit: training days by local date key across DST/midnight; XP credits one session per local date key |
-| Q24 | ◐ owner-verified Phase 1 on iPhone; Phase 2 device check and restore on device pending |
+| Q24 | ◐ owner-verified Phase 1 install/offline and alpha.3 update; full script in `IPHONE_TEST.md` pending |
 | Q25 | ✅ unit + e2e: restricted/pain movements never recommended or offered as substitutes |
 | Q26 | ✅ unit (no inputs → bodyweight calibration plan) + e2e (skippable fields) |
 | Q15 | ✅ unit + e2e: ledger rebuilt from raw records; reorder, restart, edit, re-import and renamed copies never duplicate an award; reload keeps the same XP; skill tree state is derived from the ledger (reload keeps the same earned set and XP) |

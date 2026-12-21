@@ -4,6 +4,14 @@
 - Site: https://jheitmann38.github.io/Repbound/. A Pages site is **public**, but it contains no user data: everything a user enters stays in their browser.
 - Source code is on `main`. The built site is on the `gh-pages` branch (contents of `dist/`, including `.nojekyll`).
 
+## Deployments
+| Version | main | gh-pages | build | Date | Notes |
+|---|---|---|---|---|---|
+| 0.3.0-alpha.4 | `98ae874` | `5f9c2da` | `a85fd3a9d217` | 2026-12-21 | Phase 3; owner-approved after PC backup (relay 032). Clean build of `98ae874` is byte-identical to gh-pages. iPhone check pending |
+| 0.3.0-alpha.3 | `34963de` | `88750ad` | `5fe1065e4700` | 2026-12-21 | Update hotfix; owner verified on iPhone |
+
+To verify a deploy from source: `git switch --detach <main sha> && npm ci && npm run build && git archive <gh-pages sha> | tar -x -C /tmp/ghp && diff -rq dist /tmp/ghp`.
+
 ## Publish a new build
 ```bash
 npm run check                      # typecheck, unit, build, privacy audit, e2e

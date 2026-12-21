@@ -1,0 +1,38 @@
+# Repbound release notes
+
+App: https://jheitmann38.github.io/Repbound/ · Everything you enter stays on your device. There is no account and no server copy, so keep a backup (Settings → Export backup).
+
+## Unreleased (`relay-dev`, not live)
+- Accessibility: in the light theme, gold text (dates, "To unlock" labels, "Ended early", the recommended ★, names) is darker so it is easier to read (WCAG AA contrast). Dark theme unchanged.
+- Testing only: an automated accessibility check on every tab, and the upgrade check now covers 0.3.0-alpha.3 and 0.3.0-alpha.4 installs.
+
+## 0.3.0-alpha.4 (2026-12-21, live; build `a85fd3a9d217`)
+**New**
+- **Progress tab.** Training days per week over 4, 12 or 26 weeks, with your weekly target. Rest weeks never cost anything.
+- **Exercise records.** Heaviest load, heaviest load in each rep range, most reps at each load, most reps and longest hold, each with the date and a link to the workout. Left and right sides stay separate. No estimated maxes.
+- **Body metrics (optional).** Body weight, estimated body fat and estimated lean mass with method, date and notes; correct or remove entries. Charts show your raw entries only. These never change your plan, XP or character.
+- **Character.** Skill tree with four branches and nine achievements; a layered avatar with a rank aura and ten gear tiers you can show or hide; muscle-group training effort ("Game progress—not measured muscle size").
+- **Safer updates.** Data saves finish before the app reloads for an update.
+
+**Good to know**
+- Backups from this version (schema v5) can't be imported into older versions. Older backups still import here.
+- Pain-stopped movements, warm-ups, practice sets and unfinished sets never count toward records, XP or quests.
+- Tested in Chromium and Windows Edge (unit and browser tests). The iPhone update check for this version is still pending.
+
+## 0.3.0-alpha.3 (2026-12-21)
+Reliable "Update now" banner (checks on launch, return to the app and reconnect; never during a workout). Hidden developer menu (tap the version five times) for update checks and diagnostics.
+
+## 0.3.0-alpha.2 (2026-12-20)
+XP, levels and ranks, quests, learning checklist, recovery check-ins, Character screen.
+
+## 0.2.0 (2026-12-20)
+Adaptive coach: readiness check, plans from your equipment, calibration, safe progression, guided mode, records and "Next time".
+
+## 0.1.0 (2026-12-20)
+Foundation: install to Home Screen, setup, equipment, exercise library, logging, rest timer, pain stop, history, backup and restore.
+
+## Known limitations
+- Data lives only in this browser on this device. Deleting the Home Screen icon on iPhone deletes it. iOS may clear storage for apps not opened for a long time; export backups regularly.
+- No background alarms: the rest timer is correct when you return to the app, but it can't ring while the phone is locked.
+- No accounts, sync, photos or nutrition advice. Body-fat and lean-mass numbers are estimates from your device, not measurements of muscle.
+- Not medical advice. Stop any movement that hurts.

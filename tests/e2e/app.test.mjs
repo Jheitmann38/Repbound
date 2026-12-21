@@ -6,6 +6,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { startServer } from '../../scripts/serve.mjs';
+import { focusIndicators, pageProbe, unnamedControls } from './a11y.mjs';
 
 const OUT = fileURLToPath(new URL('../../test-results/', import.meta.url));
 mkdirSync(OUT, { recursive: true });
@@ -889,6 +890,41 @@ test('progress dashboard: empty states, records with dates/units/sources, consis
     assert.deepEqual(offOrigin, []);
   } finally {
     await ctx.close();
+  }
+});
+
+test('accessibility probe: names, contrast, targets, focus, lang, overflow; 320/390/430 px, light/dark, every tab (Q21, Phase 4)', async () => {
+  const report = [];
+  const tabs = ['Today', 'Train', 'Progress', 'Character', 'Settings'];
+  for (const theme of ['Dark', 'Light']) {
+    await page.getByRole('navigation').getByRole('link', { name: 'Settings', exact: true }).click();
+    await page.getByRole('radio', { name: theme }).click();
+    for (const [width, height] of [[320, 640], [390, 844], [430, 932]]) {
+      await page.setViewportSize({ width, height });
+      for (const tab of tabs) {
+        await page.getByRole('navigation').getByRole('link', { name: tab, exact: true }).click();
+        await page.waitForTimeout(150);
+        await noHorizontalOverflow(`${tab} ${width} ${theme}`);
+        const p = await page.evaluate(pageProbe);
+        const unnamed = await unnamedControls(page);
+        const focus = width === 390 ? await focusIndicators(page) : { count: null, missing: [] };
+        report.push({ theme, width, tab, ...p, unnamed, focus });
+      }
+    }
+  }
+  await page.getByRole('navigation').getByRole('link', { name: 'Settings', exact: true }).click();
+  await page.getByRole('radio', { name: 'Dark' }).click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  writeFileSync(`${OUT}a11y-report.json`, JSON.stringify(report, null, 2));
+  for (const r of report) {
+    const at = `${r.theme} ${r.width}px ${r.tab}`;
+    assert.equal(r.lang, 'en', `${at}: html lang`);
+    assert.equal(r.h1, 1, `${at}: one h1`);
+    assert.deepEqual(r.unnamed, [], `${at}: controls without an accessible name`);
+    assert.deepEqual(r.contrast, [], `${at}: text below WCAG AA contrast`);
+    assert.deepEqual(r.targets, [], `${at}: targets below 24×24 px (WCAG 2.5.8)`);
+    assert.deepEqual(r.focus.missing, [], `${at}: focus without a visible indicator`);
+    if (r.focus.count !== null) assert.ok(r.focus.count > 3, `${at}: keyboard focus reached controls`);
   }
 });
 

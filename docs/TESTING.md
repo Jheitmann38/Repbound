@@ -8,6 +8,8 @@
 | `npm run audit:privacy` | No external resources, network APIs, trackers or secrets; CSP present |
 | `npm run test:e2e` | 11 Playwright scenarios (Phase 2 adds check-in → plan → guided practice set, effort and flag → list switch → reload → finish with Next time; 10-minute short/recovery/unwell). Phase 1: in **headless Chromium** at 390×844 (and 320 px): onboarding + reload persistence, equipment filtering, logging, rest timer, reload restore, pain stop, finish/history, export → malformed import → valid restore, offline reload via service worker, light theme / no horizontal overflow, no off-origin requests |
 
+Phase 4 adds an **accessibility probe** to the e2e suite (`tests/e2e/a11y.mjs`): accessible names from Chromium's accessibility tree, WCAG AA text contrast, 24×24 px targets, visible keyboard focus, `lang`, one `h1` and no overflow, on every tab in light and dark at 320/390/430 px. It writes `test-results/a11y-report.json`.
+
 `npm run check` runs all of them. Screenshots land in `test-results/` (git-ignored).
 
 **Other browsers:** set `REPBOUND_E2E_CHANNEL` to run the e2e suites in an installed Playwright channel, e.g. PowerShell `$env:REPBOUND_E2E_CHANNEL='msedge'; npm run test:e2e` (Windows Edge). Unset = bundled Chromium.
@@ -15,6 +17,7 @@
 **Honesty note:** e2e runs in Chromium emulating a phone. It is **not** iOS Safari. Real-iPhone checks (install, standalone offline, close/reopen, Save to Files, restore) are manual. Use the beta script below and record results in `STATUS.md`.
 
 ## Real-iPhone beta script (Q24, manual)
+The current script is `IPHONE_TEST.md` (Phase 4: backup first, no deletions). The steps below are the earlier Phase 1 version.
 1. Safari → app URL → Share → Add to Home Screen. Open from the home screen. It should have no Safari bars.
 2. Complete setup, start a workout, log 2 sets. Swipe the app closed, reopen: the workout resumes with the sets intact.
 3. Start a rest timer, lock the phone for longer than the rest, unlock: it shows "Rest done" (no background alarm is promised).

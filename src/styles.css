@@ -28,8 +28,8 @@
   --line: #ddd3c1;
   --text: #1b1915;
   --muted: #5f594f;
-  --gold: #8a6214;
-  --gold-2: #a8771c;
+  --gold: #6e4d0e; /* Phase 4 a11y: >= 4.5:1 text contrast on every light surface */
+  --gold-2: #7d5812;
   --gold-ink: #fffdf8;
   --ok: #2f7a50;
   --warn: #9a5a12;
