@@ -4,11 +4,12 @@
 // Get an old build with: git archive <gh-pages commit> | tar -x -C <dir>
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
+import { fileURLToPath } from 'node:url';
 import { startServer } from './serve.mjs';
 
 const oldDir = process.argv[2];
 if (!oldDir) throw new Error('usage: verify-legacy-upgrade.mjs <old-build-dir>');
-const newDir = new URL('../dist/', import.meta.url).pathname;
+const newDir = fileURLToPath(new URL('../dist/', import.meta.url));
 const server = await startServer(0, oldDir);
 const base = `http://127.0.0.1:${server.address().port}/Repbound/`;
 const browser = await chromium.launch();
@@ -20,8 +21,17 @@ try {
   await page.goto(base);
   await page.getByRole('button', { name: 'Skip setup' }).click();
   await page.getByRole('radio', { name: '3', exact: true }).click();
+  // Older builds save asynchronously: wait until the choice is visibly applied and give the write time to land,
+  // then confirm it survived a reload before upgrading (QA 2026-12-21: alpha.2 could reload before the save).
+  await page.getByRole('navigation').getByRole('link', { name: 'Settings' }).click();
+  const three = page.getByRole('radio', { name: '3', exact: true });
+  for (let i = 0; i < 50 && !(await three.isChecked()); i++) await page.waitForTimeout(100);
+  await page.waitForTimeout(1000);
   await page.evaluate(() => navigator.serviceWorker.ready);
   await page.reload();
+  await page.getByRole('navigation').getByRole('link', { name: 'Settings' }).click();
+  assert.ok(await page.getByRole('radio', { name: '3', exact: true }).isChecked(), 'weekly target saved before upgrade');
+  log('weekly target saved before upgrade: yes');
   log(`old install controlled: ${await page.evaluate(() => !!navigator.serviceWorker.controller)}; caches: ${await versionOnPage()}`);
 
   server.setRoot(newDir);

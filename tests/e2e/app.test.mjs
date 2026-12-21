@@ -3,10 +3,11 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { startServer } from '../../scripts/serve.mjs';
 
-const OUT = new URL('../../test-results/', import.meta.url).pathname;
+const OUT = fileURLToPath(new URL('../../test-results/', import.meta.url));
 mkdirSync(OUT, { recursive: true });
 let server, browser, context, page, base;
 const requests = [];
@@ -16,8 +17,18 @@ before(async () => {
   base = `http://127.0.0.1:${server.address().port}/Repbound/`;
   browser = await chromium.launch();
   context = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, acceptDownloads: true });
-  context.on('request', (r) => requests.push(r.url()));
   page = await context.newPage();
+  // App traffic = requests from the app's page or its service worker. Browser UI (e.g. Edge's download panel)
+  // has neither and isn't app traffic (QA 2026-12-21).
+  context.on('request', (r) => {
+    let fromApp = !!r.serviceWorker();
+    try {
+      fromApp ||= r.frame().page() === page;
+    } catch {
+      /* no frame: not from the page */
+    }
+    if (fromApp) requests.push(r.url());
+  });
   page.on('pageerror', (e) => {
     throw e;
   });
@@ -323,6 +334,7 @@ test('light theme, 320px width, no overflow (Q21 partial)', async () => {
 
 test('no request ever leaves the local origin (Q22)', () => {
   const origin = new URL(base).origin;
-  const external = requests.filter((u) => !u.startsWith(origin) && !u.startsWith('blob:') && !u.startsWith('data:'));
+  // Network requests only (http, https, ws, wss); blob:, data: and browser-internal schemes aren't network traffic.
+  const external = requests.filter((u) => /^(https?|wss?):/i.test(u) && !u.startsWith(origin));
   assert.deepEqual(external, []);
 });

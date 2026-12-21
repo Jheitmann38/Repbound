@@ -1,15 +1,17 @@
 // Tiny static server that mimics GitHub Pages: serves dist/ under /Repbound/ (the repo base path).
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
-import { extname, join, normalize } from 'node:path';
+import { extname, resolve, sep } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
-const DIST = new URL('../dist/', import.meta.url).pathname;
+// fileURLToPath/resolve so paths work on Windows too (QA 2026-12-21).
+const DIST = fileURLToPath(new URL('../dist/', import.meta.url));
 const BASE = '/Repbound/';
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.svg': 'image/svg+xml' };
 
 export function startServer(port = Number(process.env.PORT) || 4173, dir = DIST) {
   // The update tests swap the served build while a page is open (server.setRoot), like a new deploy.
-  let root = dir.endsWith('/') ? dir : dir + '/';
+  let root = resolve(dir);
   const server = createServer(async (req, res) => {
     const url = new URL(req.url ?? '/', 'http://x');
     if (url.pathname === '/' || url.pathname === '/Repbound') {
@@ -22,8 +24,8 @@ export function startServer(port = Number(process.env.PORT) || 4173, dir = DIST)
     }
     let rel = decodeURIComponent(url.pathname.slice(BASE.length)) || 'index.html';
     if (rel.endsWith('/')) rel += 'index.html';
-    const file = normalize(join(root, rel));
-    if (!file.startsWith(root)) {
+    const file = resolve(root, rel);
+    if (!file.startsWith(root + sep)) {
       res.writeHead(403);
       return res.end();
     }
@@ -37,12 +39,12 @@ export function startServer(port = Number(process.env.PORT) || 4173, dir = DIST)
     }
   });
   server.setRoot = (d) => {
-    root = d.endsWith('/') ? d : d + '/';
+    root = resolve(d);
   };
   return new Promise((resolve) => server.listen(port, '127.0.0.1', () => resolve(server)));
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   const s = await startServer();
   console.log(`Serving dist at http://127.0.0.1:${s.address().port}${BASE}`);
 }

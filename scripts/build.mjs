@@ -4,8 +4,10 @@ import { build } from 'esbuild';
 import { createHash } from 'node:crypto';
 import { cpSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const root = new URL('..', import.meta.url).pathname;
+// fileURLToPath, not URL.pathname: on Windows .pathname gives "/C:/...".
+const root = fileURLToPath(new URL('..', import.meta.url));
 // REPBOUND_OUT / REPBOUND_VERSION let the update tests build two different versions side by side.
 const out = process.env.REPBOUND_OUT || join(root, 'dist');
 const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
@@ -31,7 +33,7 @@ const result = await build({
   logLevel: 'warning',
 });
 
-const files = Object.keys(result.metafile.outputs).map((p) => p.slice(p.indexOf('assets/')));
+const files = Object.keys(result.metafile.outputs).map((p) => p.replace(/\\/g, '/')).map((p) => p.slice(p.lastIndexOf('assets/')));
 const js = files.find((f) => f.endsWith('.js'));
 const css = files.find((f) => f.endsWith('.css'));
 if (!js || !css) throw new Error('Missing build output');

@@ -1,9 +1,11 @@
 // Privacy/source audit (Q22). Fails if the build or source could send data off-device,
 // load remote resources, embed secrets, or ship personal fixture data.
 import { readdirSync, readFileSync, statSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { join, relative, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const root = new URL('..', import.meta.url).pathname;
+// fileURLToPath, not URL.pathname: on Windows .pathname gives "/C:/..." (QA 2026-12-21).
+const root = fileURLToPath(new URL('..', import.meta.url));
 const problems = [];
 
 function walk(dir, out = []) {
@@ -39,7 +41,7 @@ for (const f of walk(join(root, 'src'))) {
 
 // 3. Whole repo: secrets and private data.
 const secretRe = [/AKIA[0-9A-Z]{16}/, /ghp_[A-Za-z0-9]{30,}/, /github_pat_[A-Za-z0-9_]{30,}/, /sk-[A-Za-z0-9]{32,}/, /-----BEGIN [A-Z ]*PRIVATE KEY-----/, /xox[baprs]-[A-Za-z0-9-]{10,}/];
-for (const f of walk(root).filter((f) => !f.includes('/dist/') && /\.(ts|tsx|js|mjs|json|md|html|css|webmanifest|yml|yaml|txt)$/.test(f))) {
+for (const f of walk(root).filter((f) => !f.includes(`${sep}dist${sep}`) && /\.(ts|tsx|js|mjs|json|md|html|css|webmanifest|yml|yaml|txt)$/.test(f))) {
   const text = readFileSync(f, 'utf8');
   const rel = relative(root, f);
   for (const re of secretRe) if (re.test(text)) problems.push(`${rel}: looks like a secret (${re})`);

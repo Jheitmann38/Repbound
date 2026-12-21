@@ -7,10 +7,12 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { startServer } from '../../scripts/serve.mjs';
 
-const ROOT = new URL('../../', import.meta.url).pathname;
+const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const OUT = `${ROOT}test-results/update/`;
 mkdirSync(OUT, { recursive: true });
 const A = { version: '9.9.0-test.a', dir: `${OUT}build-a/` };
@@ -20,7 +22,7 @@ let server, browser, context, page, base;
 const reloads = [];
 
 function build(v) {
-  execFileSync(process.execPath, [`${ROOT}scripts/build.mjs`], { env: { ...process.env, REPBOUND_OUT: v.dir, REPBOUND_VERSION: v.version }, stdio: 'pipe' });
+  execFileSync(process.execPath, [join(ROOT, 'scripts', 'build.mjs')], { env: { ...process.env, REPBOUND_OUT: v.dir, REPBOUND_VERSION: v.version }, stdio: 'pipe' });
 }
 
 before(async () => {
