@@ -1,5 +1,6 @@
 import { SCHEMA_VERSION, SESSION_STATUSES, type AppData, type EquipmentProfile, type Session } from './types.ts';
 import { LIBRARY_VERSION } from './exercises.ts';
+import { storedMeasurementProblems } from './progress/measurements.ts';
 
 export const BACKUP_FORMAT = 'repbound-backup';
 
@@ -17,6 +18,7 @@ export interface BackupCounts {
   sets: number;
   equipmentProfiles: number;
   inProgress: number;
+  measurements: number;
 }
 
 export function makeBackup(data: AppData, appVersion: string, now = new Date()): BackupFile {
@@ -40,6 +42,7 @@ export function countBackup(data: AppData): BackupCounts {
     sets: data.sessions.reduce((n, s) => n + s.exercises.reduce((m, e) => m + e.sets.length, 0), 0),
     equipmentProfiles: data.equipment.length,
     inProgress: data.sessions.filter((s) => s.status === 'in_progress').length,
+    measurements: data.measurements?.length ?? 0,
   };
 }
 
@@ -131,6 +134,22 @@ export function parseBackup(text: string): ParseResult {
     }
     if ((data.sessions as Session[]).filter((s) => s?.status === 'in_progress').length > 1) errors.push('More than one in-progress session.');
   }
+  // v5: optional body measurements. Older backups have none; when present every entry must be valid.
+  if (data.measurements !== undefined) {
+    if (!Array.isArray(data.measurements)) errors.push('Measurement list invalid.');
+    else {
+      const ids = new Set<string>();
+      data.measurements.forEach((m, i) => {
+        const p = storedMeasurementProblems(m);
+        if (p.length) errors.push(`measurements[${i}]: ${p.join(', ')}`);
+        const id = (m as { id?: unknown })?.id;
+        if (typeof id === 'string') {
+          if (ids.has(id)) errors.push(`Duplicate measurement id ${id}`);
+          ids.add(id);
+        }
+      });
+    }
+  } else if (isNum(raw.schemaVersion) && raw.schemaVersion >= 5) errors.push('Measurement list missing.');
   if (errors.length) return { ok: false, errors: errors.slice(0, 20) };
   const backup = migrateBackup(raw as unknown as BackupFile);
   return { ok: true, backup, counts: countBackup(backup.data) };
@@ -139,12 +158,12 @@ export function parseBackup(text: string): ParseResult {
 /**
  * Brings older data up to the current schema. v1 → v2 → v3 → v4 only added optional fields
  * (v2: readiness, plan, coach advice, effort flags, weekly target; v3: form, learned, equipment
- * confirmation, check-ins, target history; v4: avatar cosmetic choices), so older records are valid as-is. XP is never stored: it is recomputed.
+ * confirmation, check-ins, target history; v4: avatar cosmetic choices; v5: body measurements, empty for older backups), so older records are valid as-is. XP is never stored: it is recomputed.
  * Raw values are never rewritten.
  */
 export function migrateData(data: AppData, fromVersion: number): AppData {
   if (fromVersion >= SCHEMA_VERSION) return data;
-  return { ...data, sessions: data.sessions.map((s) => ({ ...s, source: s.source ?? 'manual' })) };
+  return { ...data, sessions: data.sessions.map((s) => ({ ...s, source: s.source ?? 'manual' })), measurements: data.measurements ?? [] };
 }
 
 function migrateBackup(b: BackupFile): BackupFile {

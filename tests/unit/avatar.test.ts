@@ -104,7 +104,7 @@ test('cosmetics never change XP, level or quests', () => {
 });
 
 test('backup v4: avatar choices round-trip; v3 backups without them import; malformed avatar is rejected', () => {
-  assert.equal(SCHEMA_VERSION, 4);
+  assert.equal(SCHEMA_VERSION, 5); // v5 (Progress dashboard) added measurements; v4 data still round-trips
   const d = sampleData();
   d.profile = { ...d.profile, avatar: { hidden: [2, 4] } };
   const r = parseBackup(serializeBackup(makeBackup(d, '0.3.0')));
@@ -116,7 +116,7 @@ test('backup v4: avatar choices round-trip; v3 backups without them import; malf
   const r3 = parseBackup(JSON.stringify(v3));
   assert.ok(r3.ok, r3.ok ? '' : r3.errors.join('; '));
   if (r3.ok) {
-    assert.equal(r3.backup.schemaVersion, 4);
+    assert.equal(r3.backup.schemaVersion, 5);
     assert.equal(r3.backup.data.profile.avatar, undefined);
     assert.equal(avatarFor(0, r3.backup.data.profile.avatar).cosmetics[0]!.equipped, true, 'defaults: unlocked pieces shown');
   }

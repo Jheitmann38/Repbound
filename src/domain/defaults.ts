@@ -25,5 +25,5 @@ export function emptyEquipmentProfile(name = 'Home', location: EquipmentProfile[
 }
 
 export function emptyAppData(): AppData {
-  return { profile: defaultProfile(), settings: defaultSettings(), equipment: [], sessions: [] };
+  return { profile: defaultProfile(), settings: defaultSettings(), equipment: [], sessions: [], measurements: [] };
 }

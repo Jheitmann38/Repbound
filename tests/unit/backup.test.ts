@@ -25,7 +25,7 @@ test('Q18: valid backup round-trips exactly, including an in-progress session an
   assert.ok(r.ok, r.ok ? '' : r.errors.join('; '));
   if (!r.ok) return;
   assert.deepEqual(r.backup.data, d);
-  assert.deepEqual(r.counts, { sessions: 2, sets: 1 + 2, equipmentProfiles: 1, inProgress: 1 });
+  assert.deepEqual(r.counts, { sessions: 2, sets: 1 + 2, equipmentProfiles: 1, inProgress: 1, measurements: 0 });
   assert.equal(r.backup.schemaVersion, SCHEMA_VERSION);
 });
 

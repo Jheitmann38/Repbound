@@ -1,6 +1,6 @@
 import { trackWrite } from './writes.ts';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { AppData, EquipmentProfile, Profile, Session, Settings } from '../domain/types.ts';
+import type { AppData, EquipmentProfile, Measurement, Profile, Session, Settings } from '../domain/types.ts';
 import * as db from './db.ts';
 import { emptyAppData } from '../domain/defaults.ts';
 import { dateKey, localTimeZone, nowIso } from '../domain/util.ts';
@@ -23,6 +23,8 @@ interface Store {
   deleteEquipment(id: string): Promise<void>;
   saveSession(s: Session): Promise<void>;
   deleteSession(id: string): Promise<void>;
+  saveMeasurement(m: Measurement): Promise<void>;
+  deleteMeasurement(id: string): Promise<void>;
   replaceAll(d: AppData): Promise<void>;
   clearAll(): Promise<void>;
 }
@@ -121,6 +123,16 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       deleteSession: (id) => {
         set({ ...dataRef.current, sessions: dataRef.current.sessions.filter((x) => x.id !== id) });
         return enqueue(() => db.deleteSession(id));
+      },
+      saveMeasurement: (m) => {
+        const list = [...dataRef.current.measurements.filter((x) => x.id !== m.id), m];
+        set({ ...dataRef.current, measurements: list });
+        return enqueue(() => db.saveMeasurements(list));
+      },
+      deleteMeasurement: (id) => {
+        const list = dataRef.current.measurements.filter((x) => x.id !== id);
+        set({ ...dataRef.current, measurements: list });
+        return enqueue(() => db.saveMeasurements(list));
       },
       replaceAll: async (d) => {
         await enqueue(() => db.replaceAll(d)); // only update memory after the atomic write succeeds

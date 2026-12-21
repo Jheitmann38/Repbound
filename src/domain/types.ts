@@ -1,8 +1,8 @@
 // Core data model for Repbound. See docs/DATA_MODEL.md.
 // Raw records only; derived data (PRs, calibration state, recommendations) is computed by src/domain/coach.
 
-/** v2 (Phase 2), v3 (Phase 3) and v4 (Phase 3 Part 2B) add only optional fields, so older data and backups load unchanged. */
-export const SCHEMA_VERSION = 4;
+/** v2 (Phase 2), v3 (Phase 3), v4 (Phase 3 Part 2B) and v5 (Progress dashboard) are additive, so older data and backups load unchanged. */
+export const SCHEMA_VERSION = 5;
 
 export type Unit = 'lb' | 'kg';
 
@@ -225,9 +225,40 @@ export interface SessionPlanMeta {
   dropped: string[];
 }
 
+// ---- v5 (Phase 3 Progress dashboard): optional body measurements, entered by the user only.
+
+export type MeasurementKind = 'body_weight' | 'body_fat' | 'lean_mass';
+/** How the value was obtained. Body fat and lean mass are always estimates, whatever the method. */
+export type MeasurementMethod = 'scale' | 'smart_scale_bia' | 'handheld_bia' | 'calipers' | 'dexa' | 'other';
+export type MeasurementUnit = 'lb' | 'kg' | '%';
+
+/**
+ * One raw measurement exactly as the user entered it. Never inferred or derived from other entries
+ * (e.g. lean mass is never computed from weight and body fat). Read only by the Progress screen:
+ * the coach, XP ledger, quests and avatar never see these.
+ */
+export interface Measurement {
+  id: string;
+  kind: MeasurementKind;
+  value: number;
+  /** lb/kg for body weight and lean mass, % for body fat. Stored as entered; display converts. */
+  unit: MeasurementUnit;
+  /** Local calendar date the measurement was taken (YYYY-MM-DD), chosen by the user. */
+  dateKey: string;
+  timezone: string;
+  method: MeasurementMethod;
+  /** Where the record came from. Only manual entry exists: the app has no device integrations. */
+  source: 'manual';
+  note?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface AppData {
   profile: Profile;
   settings: Settings;
   equipment: EquipmentProfile[];
   sessions: Session[];
+  /** v5: optional body measurements (empty unless the user adds some). */
+  measurements: Measurement[];
 }

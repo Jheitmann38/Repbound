@@ -305,6 +305,7 @@ function BackupCard() {
               <ul className="small-list">
                 <li>{pending.counts.sessions} workout{pending.counts.sessions === 1 ? '' : 's'}, {pending.counts.sets} set{pending.counts.sets === 1 ? '' : 's'}</li>
                 <li>{pending.counts.equipmentProfiles} equipment profile{pending.counts.equipmentProfiles === 1 ? '' : 's'}</li>
+                {pending.counts.measurements > 0 && <li>{pending.counts.measurements} body measurement{pending.counts.measurements === 1 ? '' : 's'}</li>}
                 {pending.counts.inProgress > 0 && <li>Includes a workout in progress</li>}
               </ul>
               <p>This replaces everything currently on this device. Export your current data first if you might need it.</p>

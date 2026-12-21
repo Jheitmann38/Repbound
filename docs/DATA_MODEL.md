@@ -1,10 +1,10 @@
-# Data model (schema v4)
+# Data model (schema v5)
 
 Source of truth: `src/domain/types.ts`. Everything is stored locally in IndexedDB `repbound`.
 
 | Store | Records |
 |---|---|
-| `meta` | `Profile` (`id: 'profile'`), `Settings` (`id: 'settings'`) |
+| `meta` | `Profile` (`id: 'profile'`), `Settings` (`id: 'settings'`), measurements (`id: 'measurements'`, v5) |
 | `equipment` | `EquipmentProfile` (one is `active`) |
 | `sessions` | `Session` (draft / in_progress / partial / completed / abandoned) |
 
@@ -32,14 +32,20 @@ Key rules:
 - **Profile.avatar** `{ hidden: number[] }`: cosmetic tiers (1–10) the user chose to hide. Absent = every unlocked piece shown. Unlocks are derived from XP, never stored. Validation checks the shape; unknown tier numbers are ignored when shown.
 - **Derived, not stored**: avatar tier, aura, and muscle-group training effort (`src/domain/game/avatar.ts`, `effort.ts`).
 
+### Added in schema v5 (Progress dashboard, optional)
+- **AppData.measurements** `Measurement[]`, stored as one `meta` record `{ id: 'measurements', entries }` (IndexedDB version unchanged, so older builds can still open the database). Each: `id`, `kind` (`body_weight` | `body_fat` | `lean_mass`), `value`, `unit` (lb/kg for weight and lean mass, % for body fat; as entered), `dateKey` (date measured, not in the future), `timezone`, `method` (`scale` | `smart_scale_bia` | `handheld_bia` | `calipers` | `dexa` | `other`, allowed per kind), `source: 'manual'`, optional `note` (≤200), `createdAt`, `updatedAt`. Never inferred or derived; read only by the Progress screen.
+- **Derived, not stored**: weekly consistency and exercise records (`src/domain/progress`).
+
 ## Backup format
 ```json
-{ "format": "repbound-backup", "schemaVersion": 4, "appVersion": "0.3.0", "libraryVersion": 1,
-  "createdAt": "ISO", "data": { "profile": {}, "settings": {}, "equipment": [], "sessions": [] } }
+{ "format": "repbound-backup", "schemaVersion": 5, "appVersion": "0.3.0", "libraryVersion": 1,
+  "createdAt": "ISO", "data": { "profile": {}, "settings": {}, "equipment": [], "sessions": [], "measurements": [] } }
 ```
 Validation (`src/domain/backup.ts`): format, supported schema (≤ current), timestamps, statuses, numeric fields, units, duplicate IDs, at most one in-progress session. Import is **replace-only** in V1, previewed and confirmed, then applied in one transaction.
 
 ## Migration policy
+- v4 → v5: additive only (`measurements`); older backups import with an empty list. A v5 backup is refused by older app versions.
+
 Bump `SCHEMA_VERSION` for any record change, and the IndexedDB version only when stores or indexes change. Add an upgrade step in `db.ts` and a migration in `migrateData` (`backup.ts`). Never delete user stores. Test with an old-version fixture.
 - v3 → v4: additive only (`profile.avatar`); older backups import with defaults. A v4 backup is refused by older app versions (newer schema).
 - v2 → v3: additive only; backup validation checks the new fields. XP is recomputed after import.

@@ -139,7 +139,7 @@ test('Q15 duplicates: rebuilding, reordering input, restarting and editing never
 
 test('Q15 duplicates: re-importing the same backup, or a copy with new session IDs, awards nothing twice', () => {
   const sessions = Array.from({ length: 10 }, (_, i) => sess(day(i)));
-  const app: AppData = { ...structuredClone({ profile: defaultProfile(), settings: { id: 'settings', unit: 'lb', theme: 'dark', reduceMotion: false, defaultRestSec: 90 }, equipment: [homeKit()] }), sessions } as AppData;
+  const app: AppData = { ...structuredClone({ profile: defaultProfile(), settings: { id: 'settings', unit: 'lb', theme: 'dark', reduceMotion: false, defaultRestSec: 90 }, equipment: [homeKit()] }), sessions, measurements: [] } as AppData;
   const before = buildLedger(app);
   const parsed = parseBackup(serializeBackup(makeBackup(app, '0.3.0')));
   assert.ok(parsed.ok);
@@ -381,9 +381,10 @@ test('backup v3: game fields round-trip, v2 backups still import, malformed game
     settings: { id: 'settings', unit: 'lb', theme: 'dark', reduceMotion: false, defaultRestSec: 90 },
     equipment: [homeKit()],
     sessions: [sess(day(0), 'db_bench_press', [{ reps: 10, load: 15, form: 'clean', rir: '2-3' }])],
+    measurements: [],
   };
   const b = makeBackup(app, '0.3.0');
-  assert.equal(b.schemaVersion, 4); // v4 (Part 2B) only added avatar choices
+  assert.equal(b.schemaVersion, 5); // v4 added avatar choices, v5 measurements; game fields unchanged
   const r = parseBackup(serializeBackup(b));
   assert.ok(r.ok);
   assert.deepEqual(r.backup.data, app);
@@ -471,7 +472,7 @@ test('decision 6: timed holds are excluded from the PR quest (no invented reps i
 });
 
 test('backup: check-in source round-trips; an invalid source is rejected', () => {
-  const app: AppData = { profile: { ...defaultProfile(), checkIns: [{ id: 'c', at: '2026-01-03T09:00:00.000Z', dateKey: '2026-01-03', timezone: 'UTC', recommended: 'recovery', source: 'user' }] }, settings: { id: 'settings', unit: 'lb', theme: 'dark', reduceMotion: false, defaultRestSec: 90 }, equipment: [], sessions: [] };
+  const app: AppData = { profile: { ...defaultProfile(), checkIns: [{ id: 'c', at: '2026-01-03T09:00:00.000Z', dateKey: '2026-01-03', timezone: 'UTC', recommended: 'recovery', source: 'user' }] }, settings: { id: 'settings', unit: 'lb', theme: 'dark', reduceMotion: false, defaultRestSec: 90 }, equipment: [], sessions: [], measurements: [] };
   const r = parseBackup(serializeBackup(makeBackup(app, '0.3.0')));
   assert.ok(r.ok);
   assert.deepEqual(r.backup.data.profile.checkIns, app.profile.checkIns);

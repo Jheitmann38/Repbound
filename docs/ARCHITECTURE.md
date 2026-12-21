@@ -39,5 +39,8 @@ The engineering sandbox had no npm registry access, so builds used preinstalled 
 ## ADR-11: Achievements and skill tree are a view of the ledger (Phase 3 Part 2A)
 `src/domain/game/skills.ts` maps each approved quest to one branch and icon (from the product-reviewed package) and derives earned/locked state from `Ledger.quests`. Nothing is stored and nothing feeds back into XP, so the tree can't create or duplicate awards. Requirement text is the catalog's criteria, unchanged (product-owned).
 
+## ADR-12: Progress dashboard is a read-only view; measurements are isolated (Phase 3)
+`src/domain/progress/` derives weekly consistency (same counting rule as the Today card) and exercise records (grouped `computePRs`, so one set of eligibility rules) from raw sessions on every render. Optional body measurements are raw user entries in their own `meta` record, not in the profile, so nothing that reads the profile (coach, ledger, avatar) sees them; `buildLedger`'s input type excludes them and a unit test checks coach/game never import them. Storing them as a `meta` record instead of a new object store keeps IndexedDB at version 1, so rolling back to an older build can't fail with a version error (an older build ignores the record; restoring through it would drop measurements). Charts are small hand-written SVGs with a text summary as their accessible name and the raw entries listed beside them.
+
 ## Deployment
 GitHub Pages serves the built `dist/` from the `gh-pages` branch. Source lives on `main`. See `DEPLOY.md`.

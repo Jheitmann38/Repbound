@@ -38,7 +38,7 @@
 - [x] Product QA (conditional pass) and fixes: Windows paths, app-only privacy test, legacy save wait
 - [x] Owner: iPhone check after deploy (installed build matches server, history intact; 2026-12-21)
 
-## Phase 3: Character & progress (part 1 live; part 2A approved and 2B built on relay-dev, in QA)
+## Phase 3: Character & progress (part 1 live; parts 2A and 2B approved on relay-dev; Progress dashboard in QA)
 - [x] Idempotent XP ledger (§8): derived from raw records, deterministic event IDs (ID, source, timestamp, rule version `game-1.1.0`, amount, eligibility); workout 100 / partial 40 capped at one credited session per day; technique checklist 20 per variant; weekly target 100 per week; recovery check-in 25 per day (excluded by a credited workout that day)
 - [x] Levels (floor(XP/500)+1) and ranks Recruit → Ascendant
 - [x] Approved nine-quest catalog integrated (`src/domain/game/catalog.ts`, version `quests-2026-12-20-r2`), each awarded once per ID
@@ -51,7 +51,7 @@
 - [x] `package-lock.json` (`relay-dev`): registry.npmjs.org only, `npm ci` + `npm run check` pass
 - [x] Part 2B (`relay-dev`, awaiting QA): layered SVG avatar with rank aura; 10 reviewed cosmetic tiers with locked states and show/hide choices (schema v4 `profile.avatar`); muscle-group training effort (`effort-1.0.0`) with calculation explained, text equivalents and "Game progress—not measured muscle size."; unit + e2e (tier boundaries, persistence, locked, empty/trained, v3 backups, themes, reduced motion, 320/390 px)
 - [x] Part 2B art integration (relay 025, `relay-dev`, awaiting visual QA): 15 product-supplied SVG layers inlined at build time in the 024 stack (`scripts/avatar-art.mjs` whitelist validation → `src/ui/avatarArt.generated.ts`); crown on-helm/on-head by helm visibility; app keeps aura, shadow and eyes (x89–97, 103–111, y46–49); unit: all 1,024 selections render the expected layers in order; e2e: painted-in-canvas checks, crown without helm, OS + app reduced motion, offline
-- [ ] Progress dashboard: PRs, consistency, optional body weight/BIA estimates with source labels (§9)
+- [x] Progress dashboard (`relay-dev`, relay 027, awaiting QA): consistency (training days per week, 4/12/26-week ranges, target per week, text list); all-time exercise records from `computePRs` with dates, units and source workouts; optional body weight / estimated body fat / estimated lean mass (schema v5) with method, source, notes, validation, correction and removal, raw-point charts with text alternatives; independent of coach/XP/avatar; unit + e2e (empty/populated, edits/deletions/partial/restore, older backups, offline, 320/390, light/dark)
 
 ## Phase 4: QA & release candidate
 - [ ] Full Q01–Q26 audit, real-iPhone beta script, release notes
@@ -68,10 +68,10 @@
 | Q11 | ✅ unit: hammer curl history doesn't feed curl progression or PRs |
 | Q12 | ✅ unit: setup kept, no max or automatic harder variant |
 | Q13 | ✅ unit: weaker side drives progression; PRs per side, never combined |
-| Q14 | ✅ unit (structural): coach has no body-metric input; extra fields don't change plans |
+| Q14 | ✅ unit: body measurements (schema v5) don't change plans, XP, quests, avatar or effort; coach/game never import them; e2e: XP unchanged after adding measurements; estimates labelled as estimates |
 | Q16 | ✅ unit + e2e: guided ↔ list keep set IDs, completion, timer |
 | Q17 | ✅ e2e reload/offline; timer from stored end time |
-| Q18 | ✅ unit (9 malformed cases) + e2e round-trip |
+| Q18 | ✅ unit (9 malformed cases + 13 measurement cases, v1–v4 → v5) + e2e round-trip incl. measurements |
 | Q19 | ◐ e2e: update between two real builds keeps data, one reload, blocked mid-workout; 0.2.0 and 0.3.0-alpha.2 published builds upgrade to 0.3.0-alpha.3 (script). iPhone check pending |
 | Q20 | ✅ unit: canonical load preserved; lb history stays lb under kg display; guardrail in kg |
 | Q21 | ◐ e2e 320/390 px dark/light, no overflow (incl. skill tree, avatar, gear, effort); reduced motion stops the aura; full accessibility audit in Phase 4 |

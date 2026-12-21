@@ -1,14 +1,23 @@
-import type { AppData, EquipmentProfile, Profile, Session, Settings } from '../domain/types.ts';
+import type { AppData, EquipmentProfile, Measurement, Profile, Session, Settings } from '../domain/types.ts';
 import { emptyAppData } from '../domain/defaults.ts';
 
 // Thin IndexedDB layer. Schema v2 (Phase 2) added only optional record fields, so DB_VERSION and stores are unchanged.
 // Each write is its own transaction; replaceAll is a single atomic transaction.
+// Schema v5 keeps body measurements as one `meta` record (id 'measurements') rather than a new store, so the
+// IndexedDB version stays 1 and an older app build can still open the database (it ignores the extra record).
 
 const DB_NAME = 'repbound';
 const DB_VERSION = 1;
 const META = 'meta';
 const EQUIPMENT = 'equipment';
 const SESSIONS = 'sessions';
+const MEASUREMENTS_ID = 'measurements';
+
+interface MeasurementsRecord {
+  id: typeof MEASUREMENTS_ID;
+  entries: Measurement[];
+}
+type MetaRecord = Profile | Settings | MeasurementsRecord;
 
 let dbPromise: Promise<IDBDatabase> | null = null;
 
@@ -55,19 +64,21 @@ export async function loadAll(): Promise<AppData> {
   const db = await open();
   const tx = db.transaction([META, EQUIPMENT, SESSIONS], 'readonly');
   const [meta, equipment, sessions] = await Promise.all([
-    getAll<Profile | Settings>(tx.objectStore(META)),
+    getAll<MetaRecord>(tx.objectStore(META)),
     getAll<EquipmentProfile>(tx.objectStore(EQUIPMENT)),
     getAll<Session>(tx.objectStore(SESSIONS)),
   ]);
   const base = emptyAppData();
   const profile = meta.find((m): m is Profile => m.id === 'profile');
   const settings = meta.find((m): m is Settings => m.id === 'settings');
+  const measurements = meta.find((m): m is MeasurementsRecord => m.id === MEASUREMENTS_ID);
   return {
     profile: profile ? { ...base.profile, ...profile } : base.profile,
     settings: settings ? { ...base.settings, ...settings } : base.settings,
     equipment,
     // v1 sessions predate the coach; they are manual by definition.
     sessions: sessions.map((s) => (s.source ? s : { ...s, source: 'manual' as const })),
+    measurements: Array.isArray(measurements?.entries) ? measurements.entries : [],
   };
 }
 
@@ -91,6 +102,8 @@ export const saveEquipment = (e: EquipmentProfile) => put(EQUIPMENT, e);
 export const deleteEquipment = (id: string) => del(EQUIPMENT, id);
 export const saveSession = (s: Session) => put(SESSIONS, s);
 export const deleteSession = (id: string) => del(SESSIONS, id);
+/** Writes the whole (small) measurement list in one transaction. */
+export const saveMeasurements = (entries: Measurement[]) => put(META, { id: MEASUREMENTS_ID, entries } satisfies MeasurementsRecord);
 
 /** Saves several equipment profiles in one transaction (used when switching the active profile). */
 export async function saveEquipmentMany(list: EquipmentProfile[]): Promise<void> {
@@ -112,6 +125,7 @@ export async function replaceAll(data: AppData): Promise<void> {
   ss.clear();
   meta.put(data.profile);
   meta.put(data.settings);
+  meta.put({ id: MEASUREMENTS_ID, entries: data.measurements ?? [] } satisfies MeasurementsRecord);
   for (const e of data.equipment) eq.put(e);
   for (const s of data.sessions) ss.put(s);
   await done(tx);

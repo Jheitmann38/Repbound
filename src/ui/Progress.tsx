@@ -2,8 +2,12 @@ import { useState } from 'react';
 import { useStore } from '../data/store.tsx';
 import { getExercise } from '../domain/exercises.ts';
 import { weekStartKey } from '../domain/util.ts';
-import type { Session } from '../domain/types.ts';
-import { Card, Confirm, fmtDate, go, Icon, Screen } from './common.tsx';
+import type { Session, SetRecord } from '../domain/types.ts';
+import { Card, Confirm, fmtDate, go, Icon, Screen, Segmented } from './common.tsx';
+import { consistency, exerciseRecords, rangeStart, RANGE_WEEKS, type RangeWeeks } from '../domain/progress/index.ts';
+import { targetLabel } from '../domain/coach/schedule.ts';
+import { WeekBars } from './Charts.tsx';
+import { BodyMetricsCard, todayKeyNow } from './Metrics.tsx';
 import { summarizeSets } from './Train.tsx';
 import { assessReadiness, newPRs, reasonText, recommend, type PrRecord } from '../domain/coach/index.ts';
 import { formatLoad, convertLoad, trimNum } from '../domain/util.ts';
@@ -36,7 +40,149 @@ const STATUS_LABEL: Record<Session['status'], string> = {
 
 const byDateDesc = (a: Session, b: Session) => b.dateKey.localeCompare(a.dateKey) || (b.startedAt ?? b.createdAt).localeCompare(a.startedAt ?? a.createdAt);
 
+const RANGE_KEY = 'repbound.progressRange';
+function readRange(): RangeWeeks {
+  try {
+    const v = Number(localStorage.getItem(RANGE_KEY));
+    return (RANGE_WEEKS as readonly number[]).includes(v) ? (v as RangeWeeks) : 12;
+  } catch {
+    return 12;
+  }
+}
+
 export function ProgressScreen() {
+  const [weeks, setWeeks] = useState<RangeWeeks>(readRange);
+  const todayKey = todayKeyNow();
+  const fromKey = rangeStart(todayKey, weeks);
+  const pick = (w: RangeWeeks) => {
+    setWeeks(w);
+    try {
+      localStorage.setItem(RANGE_KEY, String(w)); // a viewing preference only; not personal data
+    } catch {
+      /* storage unavailable: keep it for this visit */
+    }
+  };
+  return (
+    <Screen title="Progress">
+      <p className="mode-badge">Your training record · stays on this device</p>
+      <Segmented options={RANGE_WEEKS.map((w) => ({ id: String(w) as `${RangeWeeks}`, label: `${w} weeks` }))} value={String(weeks) as `${RangeWeeks}`} onChange={(v) => pick(Number(v) as RangeWeeks)} label="Time range" />
+      <div className="stack progress-stack">
+        <ConsistencyCard weeks={weeks} todayKey={todayKey} />
+        <RecordsCard />
+        <BodyMetricsCard fromKey={fromKey} todayKey={todayKey} weeks={weeks} />
+        <HistoryList />
+      </div>
+    </Screen>
+  );
+}
+
+function ConsistencyCard({ weeks, todayKey }: { weeks: RangeWeeks; todayKey: string }) {
+  const { data } = useStore();
+  const c = consistency(data.sessions, data.profile, todayKey, weeks);
+  const label = `Training days per week for the last ${weeks} weeks: ${c.totalDays} training day${c.totalDays === 1 ? '' : 's'} in total, training in ${c.weeksWithTraining} of ${weeks} weeks, about ${trimNum(c.averagePerWeek)} a week.`;
+  return (
+    <Card aria-labelledby="consistency-h" data-testid="consistency">
+      <h2 id="consistency-h">Training consistency</h2>
+      <p>
+        <strong>{c.totalDays}</strong> training day{c.totalDays === 1 ? '' : 's'} in the last {weeks} weeks · {c.weeksWithTraining} of {weeks} weeks with training · about {trimNum(c.averagePerWeek)} a week
+      </p>
+      <WeekBars weeks={c.weeks} label={label} />
+      <p className="hint">
+        Bars count days with a finished workout (completed or ended early). {c.weeks.some((w) => w.target) ? 'The dashed mark is the weekly target you had set that week. ' : ''}Rest weeks never cost anything.
+      </p>
+      <details className="sub">
+        <summary>Week by week</summary>
+        <ul className="week-rows">
+          {[...c.weeks].reverse().map((w) => (
+            <li key={w.weekKey}>
+              Week of {fmtDate(w.weekKey)}: {w.trainingDays} training day{w.trainingDays === 1 ? '' : 's'}
+              {w.endedEarly ? ` (${w.endedEarly} ended early)` : ''}
+              {w.target ? <small className="muted"> · target {targetLabel(w.target)}</small> : null}
+            </li>
+          ))}
+        </ul>
+      </details>
+    </Card>
+  );
+}
+
+const convSuffix = (x: SetRecord) => (x.convention === 'per_dumbbell' ? ' per dumbbell' : x.convention === 'total' ? ' total' : '');
+
+function recordLine(r: PrRecord, unit: 'lb' | 'kg'): string {
+  const x = r.set;
+  const load = x.load ? `${formatLoad(x.load.value, x.load.unit, unit)}${convSuffix(x)}` : '';
+  switch (r.kind) {
+    case 'max_load':
+      return `Heaviest: ${load} × ${x.reps ?? 0}`;
+    case 'reps_at_load':
+      return `Most reps at ${load}: ${r.value}`;
+    case 'max_reps':
+      return `Most reps${x.bandLabel ? ` with ${x.bandLabel}` : r.context === 'band' ? ' (band)' : ''}: ${r.value}`;
+    case 'max_seconds':
+      return `Longest hold${load ? ` at ${load}` : ''}: ${r.value}s`;
+  }
+}
+
+function RecordRow({ r, unit }: { r: PrRecord; unit: 'lb' | 'kg' }) {
+  return (
+    <li>
+      <span>{recordLine(r, unit)}</span>
+      <small className="muted">
+        {' '}
+        · <a href={`#/progress/session/${r.sessionId}`}>{fmtDate(r.dateKey)}</a>
+        {r.unverified ? ' · effort not recorded' : ''}
+      </small>
+    </li>
+  );
+}
+
+function RecordsCard() {
+  const { data } = useStore();
+  const unit = data.settings.unit;
+  const groups = exerciseRecords(data.sessions);
+  return (
+    <Card aria-labelledby="records-h" data-testid="records">
+      <h2 id="records-h">Exercise records</h2>
+      {groups.length === 0 ? (
+        <p className="muted">No records yet. They appear after you finish working sets.</p>
+      ) : (
+        <ul className="records">
+          {groups.map((g) => {
+            const headline = g.maxLoad ?? g.maxReps[0] ?? g.maxSeconds[0];
+            return (
+              <li key={`${g.exerciseId}${g.side ?? ''}`}>
+                <details>
+                  <summary>
+                    <strong>
+                      {g.name}
+                      {g.side ? ` (${g.side})` : ''}
+                    </strong>
+                    {headline && <small className="muted">{recordLine(headline, unit)}</small>}
+                  </summary>
+                  <ul className="record-rows">
+                    {g.maxLoad && <RecordRow r={g.maxLoad} unit={unit} />}
+                    {g.maxReps.map((r) => <RecordRow key={`r${r.context ?? ''}`} r={r} unit={unit} />)}
+                    {g.maxSeconds.map((r) => <RecordRow key={`s${r.context ?? ''}`} r={r} unit={unit} />)}
+                    {g.repsAtLoad.map((r) => <RecordRow key={`l${r.context ?? ''}`} r={r} unit={unit} />)}
+                  </ul>
+                </details>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      <p className="hint">Best finished working sets of each exercise, all time. Warm-ups, practice sets, unfinished sets and movements stopped for pain don't count. Sides are kept separate. No one-rep-max estimates.</p>
+    </Card>
+  );
+}
+
+function sessionCount(list: Session[]): string {
+  const done = list.filter((s) => s.status !== 'abandoned').length;
+  const stopped = list.length - done;
+  return `${done} session${done === 1 ? '' : 's'}${stopped ? ` · ${stopped} stopped` : ''}`;
+}
+
+function HistoryList() {
   const { data } = useStore();
   const history = data.sessions.filter((s) => s.status !== 'draft' && s.status !== 'in_progress').sort(byDateDesc);
   const weeks = new Map<string, Session[]>();
@@ -45,8 +191,8 @@ export function ProgressScreen() {
     weeks.set(k, [...(weeks.get(k) ?? []), s]);
   }
   return (
-    <Screen title="Progress">
-      <p className="mode-badge">History · records show on each workout · charts and trends arrive in a later update</p>
+    <section aria-labelledby="history-h">
+      <h2 id="history-h" className="section-title">History</h2>
       {history.length === 0 ? (
         <Card className="empty">
           <p>No finished workouts yet. Your history appears here once you log a session.</p>
@@ -54,9 +200,9 @@ export function ProgressScreen() {
       ) : (
         Array.from(weeks.entries()).map(([week, list]) => (
           <section key={week} className="week">
-            <h2 className="group-label">
-              Week of {fmtDate(week)} · {list.filter((s) => s.status !== 'abandoned').length} session{list.length === 1 ? '' : 's'}
-            </h2>
+            <h3 className="group-label">
+              Week of {fmtDate(week)} · {sessionCount(list)}
+            </h3>
             <ul className="history">
               {list.map((s) => (
                 <li key={s.id}>
@@ -76,7 +222,7 @@ export function ProgressScreen() {
           </section>
         ))
       )}
-    </Screen>
+    </section>
   );
 }
 

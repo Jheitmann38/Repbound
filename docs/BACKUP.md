@@ -7,7 +7,7 @@ Your data exists only on your device. Browsers can clear it: iOS Safari may evic
 2. In the share sheet choose **Save to Files** and pick a private folder (e.g. On My iPhone → Repbound).
 3. The "Last export" time updates after a successful share or download.
 
-A backup is a JSON file containing your full training history. Treat it like private health data: don't post it, attach it to GitHub issues, or share it.
+A backup is a JSON file containing your full training history and any body measurements you entered. Treat it like private health data: don't post it, attach it to GitHub issues, or share it.
 
 ## Restore
 1. **Settings → Import backup…** and choose the `.json` file.

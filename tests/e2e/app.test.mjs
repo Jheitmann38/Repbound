@@ -612,6 +612,281 @@ test('avatar and gear: early and advanced characters, tier locks, selection surv
   }
 });
 
+// Fictional dashboard backup (schema v4, i.e. written by the previous app version): workouts over ~9 weeks,
+// including an ended-early and a stopped session, one-arm rows per side, a weekly target, and no measurements.
+function dashboardBackup() {
+  const now = new Date();
+  const local = (daysAgo, h = 12) => {
+    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - daysAgo, h);
+    const p = (x) => String(x).padStart(2, '0');
+    return { key: `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`, iso: d.toISOString(), end: new Date(d.getTime() + 2_700_000).toISOString() };
+  };
+  let n = 0;
+  const set = (o) => ({ id: `dx-${n++}`, type: 'working', convention: 'per_dumbbell', completed: true, rir: '2-3', ...o });
+  const session = (daysAgo, status, exercises) => {
+    const t = local(daysAgo);
+    return { id: `dash-${daysAgo}-${status}`, title: status === 'abandoned' ? 'Stopped workout' : 'Fixture workout', source: 'manual', status, dateKey: t.key, timezone: 'UTC', createdAt: t.iso, updatedAt: t.end, startedAt: t.iso, endedAt: t.end, exercises };
+  };
+  const bench = (load, reps) => ({ id: `de-${n++}`, exerciseId: 'db_bench_press', targetSets: 2, restSec: 90, sets: [set({ load: { value: load, unit: 'lb' }, reps }), set({ load: { value: load, unit: 'lb' }, reps })] });
+  const row = (l, r) => ({ id: `de-${n++}`, exerciseId: 'single_arm_db_row', targetSets: 1, restSec: 60, sets: [set({ side: 'left', load: { value: 20, unit: 'lb' }, reps: l }), set({ side: 'right', load: { value: 20, unit: 'lb' }, reps: r })] });
+  const sessions = [
+    session(120, 'completed', [bench(12, 10)]),
+    session(60, 'completed', [bench(15, 10)]),
+    session(45, 'completed', [bench(15, 12), row(8, 9)]),
+    session(30, 'completed', [bench(20, 8)]),
+    session(16, 'partial', [bench(20, 9), row(10, 12)]),
+    session(9, 'abandoned', [bench(40, 10)]),
+    session(8, 'completed', [bench(20, 10)]),
+    session(2, 'completed', [bench(20, 10)]),
+  ];
+  const t0 = local(70).iso;
+  return JSON.stringify({
+    format: 'repbound-backup', schemaVersion: 4, appVersion: '0.3.0-alpha.3', createdAt: now.toISOString(),
+    data: {
+      profile: { id: 'profile', createdAt: t0, updatedAt: t0, onboarding: { status: 'skipped', step: 0 }, experience: 'new', goals: [], priorityGroups: [], restrictions: [], weeklyTarget: { min: 2, max: 3 }, weeklyTargetHistory: [{ fromDateKey: local(70).key, target: { min: 2, max: 3 } }] },
+      settings: { id: 'settings', unit: 'lb', theme: 'dark', reduceMotion: false, defaultRestSec: 90 },
+      equipment: [],
+      sessions,
+    },
+  });
+}
+
+test('progress dashboard: empty states, records with dates/units/sources, consistency ranges, optional body metrics (add, validate, correct, remove), reload, offline, backup round-trip, XP unchanged, themes, 320/390 px', async () => {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, acceptDownloads: true });
+  const p = await ctx.newPage();
+  const offOrigin = [];
+  p.on('request', (r) => {
+    if (/^(https?|wss?):/i.test(r.url()) && !r.url().startsWith(new URL(base).origin)) offOrigin.push(r.url());
+  });
+  p.on('pageerror', (e) => {
+    throw e;
+  });
+  const fits = async (label) => {
+    const { sw, cw } = await p.evaluate(() => ({ sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth }));
+    assert.ok(sw <= cw + 1, `${label}: horizontal overflow ${sw} > ${cw}`);
+  };
+  const full = (name) => p.screenshot({ path: `${OUT}${name}.png`, fullPage: true, style: '.tabbar { visibility: hidden !important; }' });
+  const stored = () =>
+    p.evaluate(
+      () =>
+        new Promise((resolve, reject) => {
+          const req = indexedDB.open('repbound');
+          req.onerror = () => reject(req.error);
+          req.onsuccess = () => {
+            const db = req.result;
+            const get = db.transaction('meta', 'readonly').objectStore('meta').get('measurements');
+            get.onerror = () => reject(get.error);
+            get.onsuccess = () => {
+              db.close();
+              resolve((get.result?.entries ?? []).map((m) => `${m.kind}:${m.value}${m.unit}:${m.method}${m.note ? ':' + m.note : ''}`).sort());
+            };
+          };
+        }),
+    );
+  const waitStored = async (expected) => {
+    const until = Date.now() + 5000;
+    let got;
+    while (Date.now() < until) {
+      got = await stored();
+      if (JSON.stringify(got) === JSON.stringify([...expected].sort())) return;
+      await p.waitForTimeout(50);
+    }
+    assert.fail(`stored measurements ${JSON.stringify(got)}, expected ${JSON.stringify(expected)}`);
+  };
+  const progress = async () => {
+    await p.goto(base + '#/progress');
+    await p.getByRole('heading', { name: 'Training consistency' }).waitFor();
+  };
+  const xp = async () => {
+    await p.goto(base + '#/character');
+    return Number((await p.getByText(/XP total/).textContent()).match(/(\d+) XP total/)[1]);
+  };
+  const importText = async (name, text) => {
+    writeFileSync(`${OUT}${name}.json`, text);
+    await p.goto(base + '#/settings');
+    await p.getByTestId('import-input').setInputFiles(`${OUT}${name}.json`);
+    const dlg = p.getByRole('dialog', { name: 'Replace all data with this backup?' });
+    await dlg.getByRole('button', { name: 'Replace my data' }).waitFor();
+    const preview = await dlg.textContent();
+    await dlg.getByRole('button', { name: 'Replace my data' }).click();
+    await p.getByText('Backup restored.').waitFor();
+    return preview;
+  };
+  const metric = (kind) => p.getByTestId(`metric-${kind}`);
+  const sheet = (name) => p.getByRole('dialog', { name });
+  try {
+    await p.goto(base);
+    await p.getByRole('button', { name: 'Skip setup' }).click();
+
+    // Empty: every section explains itself; no pressure to log.
+    await progress();
+    await p.getByText('0 training days in the last 12 weeks').waitFor();
+    await p.getByText('No records yet.').waitFor();
+    await p.getByText('No measurements yet.').waitFor();
+    await p.getByText('No finished workouts yet').waitFor();
+    await p.getByText('Nothing here changes your coach, XP, quests or avatar, and there are no reminders.').waitFor();
+    await fits('empty 390');
+    await full('53-progress-empty');
+
+    // Older (v4) backup with workouts and no measurements.
+    const preview = await importText('dashboard-v4', dashboardBackup());
+    assert.match(preview, /8 workouts/);
+    const xpBefore = await xp();
+    await progress();
+    // Consistency: 12 weeks; stopped session not counted; target from history shown per week.
+    const cons = p.getByTestId('consistency');
+    await cons.getByText(/^6 training days in the last 12 weeks/).waitFor();
+    assert.match(await cons.getByRole('img').getAttribute('aria-label'), /6 training days in total/);
+    await cons.getByText('Week by week').click();
+    await cons.getByText(/target 2–3 a week/).first().waitFor();
+    await cons.getByText(/1 ended early/).waitFor();
+    await p.getByRole('radio', { name: '4 weeks' }).click();
+    await cons.getByText(/^3 training days in the last 4 weeks/).waitFor();
+    await p.getByRole('radio', { name: '26 weeks' }).click();
+    await cons.getByText(/^7 training days in the last 26 weeks/).waitFor();
+    await p.getByRole('radio', { name: '12 weeks' }).click();
+
+    // Records: heaviest bench 20 lb, first reached × 8 (the 40 lb set was in a stopped workout); best reps at 20 lb is 10. Sides separate, source links.
+    const rec = p.getByTestId('records');
+    const benchRow = rec.locator('li', { has: p.getByText('Dumbbell bench press', { exact: true }) }).first();
+    await benchRow.locator('summary').getByText('Heaviest: 20 lb per dumbbell × 8').waitFor();
+    await benchRow.locator('summary').click();
+    await benchRow.getByText('Most reps at 20 lb per dumbbell: 10').waitFor();
+    await benchRow.getByText('Most reps at 15 lb per dumbbell: 12').waitFor();
+    await benchRow.getByText('Most reps at 12 lb per dumbbell: 10').waitFor();
+    assert.equal(await rec.getByText(/40 lb/).count(), 0, 'stopped workout never counts');
+    await rec.getByText('Single-arm supported dumbbell row (left)').waitFor();
+    await rec.getByText('Single-arm supported dumbbell row (right)').waitFor();
+    await full('54-progress-records');
+    // Source session link opens that workout; back keeps history access.
+    assert.match(await benchRow.locator('.record-rows li', { hasText: 'Heaviest' }).locator('a').getAttribute('href'), /#\/progress\/session\/dash-30-completed$/);
+    const src = benchRow.locator('.record-rows li', { hasText: 'Most reps at 20 lb' }).locator('a');
+    assert.match(await src.getAttribute('href'), /#\/progress\/session\/dash-8-completed$/, '20 × 10 first done 8 days ago');
+    await src.click();
+    await p.getByRole('heading', { name: 'Fixture workout' }).waitFor();
+    await p.getByRole('button', { name: 'Back' }).click();
+    await p.getByRole('heading', { name: 'History' }).waitFor();
+    assert.equal(await p.locator('.history-item').count(), 8, 'history keeps every finished or stopped workout');
+
+    // Body metrics: invalid entry is refused and nothing is stored.
+    await metric('body_weight').getByRole('button', { name: 'Add body weight' }).click();
+    let dlg = sheet('Add body weight');
+    await dlg.getByLabel('Body weight value').fill('1800');
+    await dlg.getByRole('button', { name: 'Save' }).click();
+    await dlg.getByRole('alert').getByText('Enter a value between 40 and 1000 lb.').waitFor();
+    await dlg.getByLabel('Date measured').fill('2999-01-01');
+    await dlg.getByRole('button', { name: 'Save' }).click();
+    await dlg.getByText("The date can't be in the future.").waitFor();
+    await dlg.getByRole('button', { name: 'Close' }).click();
+    await waitStored([]);
+    // Valid entries: weight in lb and in kg, BIA body fat with a note, DEXA lean mass.
+    const today = await p.evaluate(() => { const d = new Date(); const q = (x) => String(x).padStart(2, '0'); return `${d.getFullYear()}-${q(d.getMonth() + 1)}-${q(d.getDate())}`; });
+    const daysAgo = async (n) => p.evaluate((n) => { const d = new Date(); d.setDate(d.getDate() - n); const q = (x) => String(x).padStart(2, '0'); return `${d.getFullYear()}-${q(d.getMonth() + 1)}-${q(d.getDate())}`; }, n);
+    const add = async (kind, label, value, opts = {}) => {
+      await metric(kind).getByRole('button', { name: `Add ${label}` }).click();
+      const d = sheet(`Add ${label}`);
+      await d.getByLabel(`${label[0].toUpperCase()}${label.slice(1)} value`).fill(String(value));
+      if (opts.unit) await d.getByRole('radio', { name: opts.unit }).click();
+      if (opts.date) await d.getByLabel('Date measured').fill(opts.date);
+      if (opts.method) await d.getByLabel('How it was measured').selectOption({ label: opts.method });
+      if (opts.note) await d.getByLabel('Note').fill(opts.note);
+      await d.getByRole('button', { name: 'Save' }).click();
+      await d.waitFor({ state: 'hidden' });
+    };
+    assert.equal(await metric('body_weight').getByLabel('How it was measured').count(), 0);
+    await add('body_weight', 'body weight', 181.2, { date: await daysAgo(20) });
+    await add('body_weight', 'body weight', 82, { unit: 'kg', date: await daysAgo(6) });
+    await add('body_weight', 'body weight', 180.4);
+    await add('body_fat', 'estimated body fat', 21.5, { method: 'Smart scale (BIA)', note: 'morning' });
+    await add('lean_mass', 'estimated lean mass', 140, { method: 'DEXA scan' });
+    await waitStored(['body_weight:181.2lb:scale', 'body_weight:82kg:scale', 'body_weight:180.4lb:scale', 'body_fat:21.5%:smart_scale_bia:morning', 'lean_mass:140lb:dexa']);
+    // Raw entries list: value as entered, date, method, source, note; chart has a text summary.
+    const bw = metric('body_weight');
+    assert.equal(await bw.getByRole('list', { name: 'Body weight entries' }).getByRole('listitem').count(), 3);
+    await bw.locator('.entries').getByText('82 kg', { exact: true }).waitFor();
+    assert.match(await bw.getByRole('img').getAttribute('aria-label'), /^Body weight, 3 entries in the last 12 weeks, .* First 181\.2 lb, latest 180\.4 lb, lowest 180\.4 lb, highest 181\.2 lb\.$/);
+    await metric('body_fat').getByText(/Smart scale \(BIA\) · entered by you · morning/).waitFor();
+    await metric('lean_mass').getByText('Lean (fat-free) mass includes water, bone and organs. It is not a measurement of muscle.').waitFor();
+    // Correct an entry, then remove another.
+    await bw.getByRole('button', { name: /^Edit body weight 180\.4 lb/ }).click();
+    dlg = sheet('Edit body weight');
+    await dlg.getByLabel('Body weight value').fill('180.6');
+    await dlg.getByRole('button', { name: 'Save' }).click();
+    await dlg.waitFor({ state: 'hidden' });
+    await bw.getByRole('button', { name: /^Edit body weight 82 kg/ }).click();
+    dlg = sheet('Edit body weight');
+    await dlg.getByRole('button', { name: 'Remove this entry' }).click();
+    await dlg.getByRole('button', { name: 'Remove' }).click();
+    await dlg.waitFor({ state: 'hidden' });
+    const expected = ['body_weight:181.2lb:scale', 'body_weight:180.6lb:scale', 'body_fat:21.5%:smart_scale_bia:morning', 'lean_mass:140lb:dexa'];
+    await waitStored(expected);
+    assert.equal(await bw.getByRole('listitem').count(), 2);
+    // Within 4 weeks both remaining weigh-ins (today and 20 days ago) stay listed.
+    await p.getByRole('radio', { name: '4 weeks' }).click();
+    assert.equal(await bw.getByRole('listitem').count(), 2);
+    await p.getByRole('radio', { name: '12 weeks' }).click();
+    await fits('populated 390 dark');
+    await full('55-progress-populated-dark');
+    await p.locator('[data-testid="metric-body_weight"]').screenshot({ path: `${OUT}56-progress-weight-chart.png` });
+
+    // Measurements never change XP.
+    assert.equal(await xp(), xpBefore, 'XP unchanged by measurements');
+
+    // Reload keeps everything; offline reload from the service worker too.
+    await progress();
+    await p.reload();
+    await metric('body_weight').locator('.entries').getByText('180.6 lb', { exact: true }).waitFor();
+    await p.evaluate(() => navigator.serviceWorker.ready);
+    await p.reload();
+    assert.ok(await p.evaluate(() => !!navigator.serviceWorker.controller), 'controlled by the service worker');
+    await ctx.setOffline(true);
+    await p.reload();
+    await metric('lean_mass').locator('.entries').getByText('140 lb', { exact: true }).waitFor();
+    await p.getByTestId('records').getByText('Dumbbell bench press', { exact: true }).waitFor();
+    await ctx.setOffline(false);
+
+    // Backup round-trip: export carries schema 5 and the measurements; an older backup replaces them (none);
+    // re-importing the export restores them exactly.
+    await p.goto(base + '#/settings');
+    const [download] = await Promise.all([p.waitForEvent('download'), p.getByRole('button', { name: 'Export backup' }).click()]);
+    const exportedV5 = readFileSync(await download.path(), 'utf8');
+    const j = JSON.parse(exportedV5);
+    assert.equal(j.schemaVersion, 5);
+    assert.equal(j.data.measurements.length, 4);
+    await importText('dashboard-v4-again', dashboardBackup());
+    await waitStored([]);
+    await progress();
+    await p.getByText('No measurements yet.').waitFor();
+    const pv = await importText('dashboard-v5', exportedV5);
+    assert.match(pv, /4 body measurements/);
+    await waitStored(expected);
+    await progress();
+    await metric('body_fat').locator('.entries').getByText('21.5%', { exact: true }).waitFor();
+
+    // Light theme and narrow screens.
+    for (const [w, h] of [[320, 640], [390, 844]]) {
+      await p.setViewportSize({ width: w, height: h });
+      await fits(`populated ${w} dark`);
+    }
+    await p.goto(base + '#/settings');
+    await p.getByRole('radio', { name: 'Light' }).click();
+    await progress();
+    await p.getByTestId('records').locator('summary').first().click();
+    for (const [w, h] of [[320, 640], [390, 844]]) {
+      await p.setViewportSize({ width: w, height: h });
+      await fits(`populated ${w} light`);
+      await full(`${w === 320 ? '57' : '58'}-progress-light-${w}`);
+    }
+    await p.setViewportSize({ width: 320, height: 640 });
+    await metric('body_weight').getByRole('button', { name: 'Add body weight' }).click();
+    await fits('sheet 320 light');
+    await p.screenshot({ path: `${OUT}59-progress-add-weight-320.png` });
+    assert.deepEqual(offOrigin, []);
+  } finally {
+    await ctx.close();
+  }
+});
+
 test('light theme, 320px width, no overflow (Q21 partial)', async () => {
   await page.getByRole('navigation').getByRole('link', { name: 'Settings' }).click();
   await page.getByRole('radio', { name: 'Light' }).click();

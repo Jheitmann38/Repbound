@@ -1,6 +1,6 @@
 # Status
 
-**Current version:** 0.3.0-alpha.3 live (`main` @ `34963de`, gh-pages `88750ad`, build `5fe1065e4700`) · **Branch `relay-dev`:** Phase 3 Part 2A approved (eac5199); Part 2B built, awaiting product QA (not merged, not deployed) · **Phase:** 3 in progress · **Updated:** 2026-12-21
+**Current version:** 0.3.0-alpha.3 live (`main` @ `34963de`, gh-pages `88750ad`, build `5fe1065e4700`) · **Branch `relay-dev`:** Phase 3 Part 2A approved (eac5199); Part 2B approved (9cd2acb); Progress dashboard built, awaiting product QA (not merged, not deployed) · **Phase:** 3 in progress · **Updated:** 2026-12-21
 
 ## Resume here
 - **Relay:** ChatGPT (product/QA), Claude (engineering) and Grok (review) coordinate through numbered files; see `RELAY.md` in the owner's relay folder. Code work happens on `relay-dev`; only the owner approves merging to `main`.
@@ -9,8 +9,19 @@
 - **Lockfile:** `package-lock.json` added on `relay-dev` (registry.npmjs.org only, package.json unchanged). `npm ci` + `npm run check` pass.
 - **Hotfix 0.3.0-alpha.3** is live and the owner verified it on the iPhone (2026-12-21): installed build matches the server, workout history intact.
 - Phase 3 Part 1 is live (0.3.0-alpha.2 and later).
-- **Not started:** the Progress dashboard (§9). Wait for product approval.
+- **Phase 3 Part 2B** approved by product QA at `9cd2acb` (relay 027).
+- **Progress dashboard** (relay 027) built on `relay-dev`; see below. Next: QA result → fixes if any → owner approval to merge/deploy Phase 3.
 - Live app: https://jheitmann38.github.io/Repbound/ (gh-pages branch). Installed phones get an "Update now" banner (hidden during a workout).
+
+## Phase 3: Progress dashboard (2026-12-21, `relay-dev`, relay 027)
+- **Progress tab** (`src/ui/Progress.tsx`, `Metrics.tsx`, `Charts.tsx`): range picker 4 / 12 / 26 weeks (remembered per device in localStorage, a viewing preference only) → Training consistency → Exercise records → Body metrics (optional) → History (unchanged week list with detail and delete).
+- **Consistency** (`src/domain/progress/consistency.ts`): training days per Monday week, same rule as the Today card (completed or ended early count; stopped, draft and in-progress don't; several sessions on one local date = one day; local date keys, so DST/midnight follow the session's date). Bar chart with a dashed mark for the weekly target in effect that week (forward-only target history from the ledger); totals and a "Week by week" text list. No streaks, no "missed" wording: "Rest weeks never cost anything."
+- **Exercise records** (`records.ts`): a grouped view of `coach/prs.ts computePRs`, so eligibility and comparison are exactly the workout "New records" rules (finished working sets only; no warm-up, practice, unfinished, pain sets or pain-stopped movements; stopped sessions excluded; ended-early sessions count; per exercise ID and per side, never combined; no 1RM). Per exercise: heaviest load × reps, most reps at each load, most reps (bodyweight / per band), longest hold. Each line shows the raw load as entered (converted only for display), "per dumbbell"/"total", the date as a link to its source workout, and "effort not recorded" where applicable. Ties keep the earlier session. Recomputed from raw sessions on every change, so edits, deletions and restores just recompute.
+- **Body metrics (optional)** (`measurements.ts`, schema v5): body weight, estimated body fat (%), estimated lean mass (lb/kg). Each entry: value + unit as entered, date measured (no future dates), method (scale / smart scale (BIA) / handheld BIA / calipers / DEXA / other; allowed per kind), source "entered by you", optional note (≤200 chars). Typo ranges per unit; invalid input shows the problem and saves nothing. Edit (correction) and remove (with confirmation). Charts plot raw points only (no averaging, smoothing or fill-in) in the display unit; each chart's accessible name is a full text summary and the raw entry list sits beside it. Lean mass is labelled "Lean (fat-free) mass includes water, bone and organs. It is not a measurement of muscle." Nothing is inferred (no lean mass from weight × body fat). No reminders or prompts to log.
+- **Independence:** measurements live in their own `meta` record, outside the profile; `buildLedger` takes only profile/sessions/equipment; coach and game source never import `progress` or measurements (unit-tested); XP, quests, avatar, muscle-group effort and plans are identical with 180 measurements added (unit) and XP is unchanged in the e2e.
+- **Storage/backup:** schema v5; measurements stored as `meta` record `{ id: 'measurements', entries }`, so IndexedDB stays at version 1 and an older build can still open the database. Backups include `data.measurements`; v1–v4 backups import with an empty list; malformed entries, duplicate IDs or a v5 file without the list are rejected (nothing changes). Import preview shows the measurement count.
+- Tests (build sandbox, headless Chromium, not iOS): typecheck · unit 130/130 (15 new in `tests/unit/progress.test.ts`) · build · privacy audit · e2e 23/23 (1 new: empty states; v4 backup → records with units, dates and source links, sides separate, stopped workout excluded; consistency 4/12/26; invalid and future entries refused; add lb/kg/BIA/DEXA entries; correct and remove; reload; offline reload; export v5 → older backup replaces → re-import restores exactly; XP unchanged; dark/light at 320/390 px, no overflow; add sheet at 320 px; no off-origin requests). New test passed 3 of 3 isolated runs. Screenshots `test-results/53–59-progress-*.png`.
+- Not yet checked on a real iPhone.
 
 ## Phase 3 Part 2B: avatar, gear and muscle-group effort (2026-12-21, `relay-dev`)
 - **Supplied artwork integrated (relay 025):** the 15 original SVG layers from product (ChatGPT; provenance in `src/ui/avatar-art/README.md`) live in `src/ui/avatar-art/`. `scripts/avatar-art.mjs` validates each against a whitelist (only `svg/g/path` + gradients; fills, strokes, transforms; viewBox `0 0 200 240`; no ids, scripts, handlers, links, text, title, images, style or animation; ≤20 KB each, ≤150 KB total; exactly the 15 expected files) and writes their inner markup to `src/ui/avatarArt.generated.ts`, which `npm run build` regenerates and a unit test keeps in sync. `Avatar.tsx` stacks them in the 024 order (`avatarLayers()`), each as `<g data-layer data-part>`; Star Circlet uses `on-helm` when Sunburst Helm is shown, else `on-head`, with no extra shift. The app still draws only the rank aura, ground shadow and aura-colored eyes (x 89–97 / 103–111, y 46–49). Old placeholder shapes and their CSS colors are removed; art keeps its own fills/strokes. `preview.png` and the concept sheet are not in the repo or build. Total art 24.6 KB; no network requests, CSP unchanged.
@@ -110,7 +121,7 @@ Owner report: the installed iPhone app stayed on 0.2.0 after 0.3.0-alpha.2 went 
 - Upper/lower splits are not offered yet (the spec defers them until consistency supports it).
 - A 10-minute calibration session estimates ~11 minutes; it's labelled as slightly over rather than cutting rest.
 - Q14: there are no body metrics yet (Phase 3). The coach takes no body-composition input at all; a test proves extra profile fields don't change plans.
-- PRs appear on the workout summary; the Progress dashboard with PR lists and charts is Phase 3.
+- PRs appear on the workout summary and, since the Progress dashboard (relay 027), as all-time records per exercise.
 
 ## Test results, Phase 3 part 1 (2026-12-20, build sandbox)
 - Typecheck: pass (strict) · Unit: 83/83 (57 earlier + 26 game, incl. regressions for decisions 3, 4, 6, 7 and target-change protection) · Build: pass · Privacy audit: pass
@@ -140,6 +151,8 @@ Owner report: the installed iPhone app stayed on 0.2.0 after 0.3.0-alpha.2 went 
 
 ## Changelog
 ### Unreleased (`relay-dev`)
+- Progress dashboard: weekly training consistency (4/12/26 weeks), all-time exercise records with dates, units and source workouts, optional body weight / estimated body fat / estimated lean mass with charts, raw entries, correction and removal. Schema v5 (additive).
+- Phase 3 Part 2B: layered avatar with supplied artwork, gear tiers, muscle-group effort.
 - Phase 3 Part 2A: achievement metadata and skill tree (four branches, nine achievements with earned/locked state and unlock requirements), derived from the XP ledger.
 - `package-lock.json` added; `npm ci` works.
 ### 0.3.0-alpha.3 (2026-12-21, deployed)
