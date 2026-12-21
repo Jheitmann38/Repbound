@@ -27,7 +27,7 @@
 - [x] Weekly target chosen by the user with experience-based recommendation
 - [x] Tests: Q01–Q14, Q16–Q17, Q20, Q23, Q25–Q26
 
-## Hotfix 0.3.0-alpha.3: updates (branch `hotfix-update-0.3.0-alpha.3`, awaiting product QA)
+## Hotfix 0.3.0-alpha.3: updates (deployed 2026-12-21)
 - [x] Root cause: load-only checks, lost one-shot announcement, banner hidden by open workout, HTTP-cached precache
 - [x] Update store from registration state; checks on launch / foreground / online; cache: 'reload' precache
 - [x] Safe apply: SKIP_WAITING, controllerchange timeout, one reload, loop guard, result message after reload
@@ -35,6 +35,7 @@
 - [x] Hidden developer menu (5 taps / 3 s), diagnostics copy without personal data
 - [x] Recovery procedure for 0.2.0 / 0.3.0-alpha.2 installs (`DEPLOY.md`)
 - [x] Tests: 8 e2e between two real builds; old published builds → new verified with `scripts/verify-legacy-upgrade.mjs`
+- [x] Product QA (conditional pass) and fixes: Windows paths, app-only privacy test, legacy save wait
 - [ ] Owner: iPhone check after deploy (update banner on resume, developer menu, data intact)
 
 ## Phase 3: Character & progress (part 1 live; part 2A approved, paused for hotfix)

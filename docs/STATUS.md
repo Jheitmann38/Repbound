@@ -1,9 +1,10 @@
 # Status
 
-**Current version:** 0.3.0-alpha.3 on branch `hotfix-update-0.3.0-alpha.3` (not merged, not deployed) · live: 0.3.0-alpha.2 · **Phase:** 3 in progress (part 1 live; part 2A paused for this hotfix) · **Updated:** 2026-12-21
+**Current version:** 0.3.0-alpha.3 (merged to `main` and deployed 2026-12-21, gh-pages `88750ad`, build `5fe1065e4700`) · **Phase:** 3 in progress (part 1 live; part 2A paused for this hotfix) · **Updated:** 2026-12-21
 
 ## Resume here
-- **Hotfix 0.3.0-alpha.3 (update mechanism + hidden developer menu)** is committed on `hotfix-update-0.3.0-alpha.3`, awaiting product QA. Not merged or deployed. Details below.
+- **Hotfix 0.3.0-alpha.3** (update mechanism + hidden developer menu): product QA conditional pass, QA fixes applied, owner-approved, merged and **deployed** 2026-12-21. Verified live: `version.json` 0.3.0-alpha.3 / `5fe1065e4700`; app loads; developer menu shows installed = server build, worker active, check up to date.
+- **Owner to check on the iPhone:** finish/end any open workout → swipe the app away → reopen, wait ~10 s → close/reopen once more if no banner → **Update now** → Settings, tap version ×5 → installed version/build match server, history intact. Part 2A waits for this.
 - **Phase 3 Part 2A** (achievements + skill-tree presentation) was approved 2026-12-21 and paused before any code: branch `phase3-part2a-achievements` exists locally with no commits. Reviewed package `repbound-character.reviewed.json` was validated (9 quest IDs, each once, catalog `quests-2026-12-20-r2`; level/rank fixtures match `levelFor`/`rankFor`; cosmetic tiers reserved for 2B). Restart 2A from `main` after the hotfix merges.
 - Phase 3, part 1 is merged to `main` with product approval and **deployed** (owner-approved, 2026-12-20, gh-pages `2971a72`, build `0b9f2439fb0c`). Verified live: `version.json` and `sw.js` cache name show the new build; app loads, onboarding skip → Today → Character screen with nine quests.
 - **Owner to check on the iPhone:** the installed app (0.2.0) should show **"Update now"**; tap it, confirm Settings/Character show 0.3.0-alpha.2 and existing history is intact. This is the first update past 0.2.0, so it's the real test of the update path (Q19).
@@ -112,7 +113,7 @@ Owner report: the installed iPhone app stayed on 0.2.0 after 0.3.0-alpha.2 went 
 - Import is replace-only (no merge) by design for V1.
 
 ## Changelog
-### 0.3.0-alpha.3 (2026-12-21, hotfix branch, not deployed)
+### 0.3.0-alpha.3 (2026-12-21, deployed)
 - Reliable updates: checks on launch, foreground and reconnect; waiting update read from the registration; fresh precache; safe apply with one reload and a result message; workout protection.
 - Hidden developer menu (five taps on the version): versions and builds, worker status, last checks, check / force update / restart, copy diagnostics.
 ### 0.3.0-alpha.2 (2026-12-20, deployed)
