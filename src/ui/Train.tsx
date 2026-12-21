@@ -10,6 +10,7 @@ import { ExercisePicker } from './Exercises.tsx';
 import { CoachNote, EffortRow, effortTargets } from './Coach.tsx';
 import { assessReadiness, CONFIG, estimateSession, plannedInstance, reasonText, recommend, substitutes } from '../domain/coach/index.ts';
 import { nowIso, uid } from '../domain/util.ts';
+import { hasAmount } from '../domain/work.ts';
 
 export function TrainScreen() {
   const { data } = useStore();
@@ -204,7 +205,7 @@ function Logger({ session }: { session: Session }) {
     if (set.completed) return save(S.uncompleteSet(session, inst.id, set.id));
     const r = S.completeSet(session, inst.id, set.id);
     if (!r.ok) {
-      setToast(r.reason === 'pain_stopped' ? 'This movement was stopped for pain.' : 'Enter reps or seconds first.');
+      setToast(r.reason === 'pain_stopped' ? 'This movement was stopped for pain.' : r.reason === 'zero_value' ? 'Enter at least 1 rep or 1 second to log this set.' : 'Enter reps or seconds first.');
       return;
     }
     let next = r.session;
@@ -535,7 +536,7 @@ function Guided({ ctx, onPain, onFinish, onAdd }: { ctx: LogCtx; onPain: (i: Exe
   const complete = (set: SetRecord) => {
     const showEffort = effortTargets(inst).includes(set.id);
     ctx.onComplete(inst, set);
-    if (set.reps === undefined && set.seconds === undefined) return; // completion refused; toast explains
+    if (inst.painStopped || !hasAmount(set)) return; // completion refused (blank, 0 reps/seconds or pain stop); toast explains
     if (showEffort) setHold({ inst: inst.id, set: set.id });
     else if (view !== null && !inst.sets.some((x) => !x.completed && x.id !== set.id)) setView(null);
   };

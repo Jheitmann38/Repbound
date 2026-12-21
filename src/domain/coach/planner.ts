@@ -6,6 +6,7 @@ import { CONFIG, RULES_VERSION, type ReasonCode } from './rules.ts';
 import { assessReadiness, type ReadinessAssessment } from './readiness.ts';
 import { exposuresOf, recommend, type Recommendation } from './progression.ts';
 import { nextTemplate, weekStatus, type WeekStatus } from './schedule.ts';
+import { isLoggedWork } from '../work.ts';
 
 // Session planner (spec §6.1–6.2, §6.5). Deterministic: candidates are ordered by familiarity,
 // difficulty (for beginners) and a fixed list order; ties never use randomness.
@@ -157,7 +158,7 @@ export function planSession(input: PlanInput): Plan {
       } else ok.push(d);
     }
     const order = new Map(candidates.map((id, i) => [id, i]));
-    const familiar = (d: ExerciseDefinition) => (exposuresOf(input.sessions, d.id).some((e) => e.inst.sets.some((x) => x.completed && x.type === 'working')) ? 0 : 1);
+    const familiar = (d: ExerciseDefinition) => (exposuresOf(input.sessions, d.id).some((e) => e.inst.sets.some((x) => isLoggedWork(x) && x.type === 'working')) ? 0 : 1);
     ok.sort((a, b) => familiar(a) - familiar(b) || (beginner ? a.difficulty - b.difficulty : 0) || order.get(a.id)! - order.get(b.id)! || a.id.localeCompare(b.id));
     return ok[0] ?? null;
   };

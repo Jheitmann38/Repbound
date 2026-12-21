@@ -114,6 +114,11 @@ test('build manual workout; unavailable equipment is filtered (Q10)', async () =
 test('log sets; rest timer; reload restores session and timer (Q16/Q17)', async () => {
   const curl = page.getByRole('region', { name: 'Standing supinated dumbbell curl' });
   await curl.getByLabel('Weight per dumbbell, set 1').fill('12');
+  // F-03: 0 reps can't be logged as a completed set (list mode).
+  await curl.getByLabel('Reps, set 1').fill('0');
+  await curl.getByRole('button', { name: 'Complete set 1' }).click();
+  await page.getByText('Enter at least 1 rep or 1 second to log this set.').waitFor();
+  assert.equal(await curl.getByRole('button', { name: /Set 1 done/ }).count(), 0);
   await curl.getByLabel('Reps, set 1').fill('10');
   await curl.getByRole('button', { name: 'Complete set 1' }).click();
   await page.getByRole('timer', { name: 'Rest timer' }).waitFor();
@@ -251,6 +256,14 @@ test('coach: check-in, recommended plan, guided logging with effort, list switch
   await page.getByText(/^Practice set/).waitFor();
   await page.evaluate(() => scrollTo(0, 0));
   await shot('14-guided-practice');
+  // F-03: 0 reps is refused in guided mode too; the view stays on the same open set.
+  const guidedReps = page.getByLabel('Reps', { exact: true });
+  const prefilled = await guidedReps.inputValue();
+  await guidedReps.fill('0');
+  await page.getByRole('button', { name: 'Complete set', exact: true }).click();
+  await page.getByText('Enter at least 1 rep or 1 second to log this set.').waitFor();
+  assert.equal(await page.getByRole('group', { name: 'How did the practice set feel?' }).count(), 0);
+  await guidedReps.fill(prefilled || '8');
   await page.getByRole('button', { name: 'Complete set', exact: true }).click();
   await page.getByRole('group', { name: 'How did the practice set feel?' }).getByRole('button', { name: 'Easy' }).click();
   await page.getByRole('button', { name: 'Next set' }).click();

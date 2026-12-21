@@ -2,6 +2,7 @@ import type { Session, SetRecord, Side } from '../types.ts';
 import { getExercise } from '../exercises.ts';
 import { toKg } from '../util.ts';
 import { hasBreakdown } from '../form.ts';
+import { isLoggedWork } from '../work.ts';
 
 // Personal records (spec §9). Computed only from completed, comparable working sets:
 // warm-ups, practice sets, sets the user couldn't finish, movements stopped for pain and movements where the user
@@ -31,7 +32,7 @@ export function qualifyingSets(s: Session): { exerciseId: string; set: SetRecord
   for (const e of s.exercises) {
     if (e.painStopped || hasBreakdown(e)) continue;
     for (const x of e.sets) {
-      if (!x.completed || x.type !== 'working' || x.incomplete || x.pain) continue;
+      if (!isLoggedWork(x) || x.type !== 'working' || x.incomplete || x.pain) continue;
       out.push({ exerciseId: e.exerciseId, set: x });
     }
   }

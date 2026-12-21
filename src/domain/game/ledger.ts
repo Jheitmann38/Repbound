@@ -4,6 +4,7 @@ import { getExercise } from '../exercises.ts';
 import { weekStartKey } from '../util.ts';
 import { newPRs } from '../coach/prs.ts';
 import { QUESTS, QUEST_CATALOG_VERSION, type QuestDefinition } from './catalog.ts';
+import { isLoggedWork } from '../work.ts';
 
 // XP ledger (spec §8). Pure and idempotent: the ledger is DERIVED from raw records every time, never stored.
 // - Every event has a deterministic ID built from what it rewards (a day, a week, an exercise, a quest ID),
@@ -100,7 +101,7 @@ const chrono = (a: Session, b: Session) => endOf(a).localeCompare(endOf(b)) || a
 
 /** A set that can count toward anything: logged, not a warm-up, not pain-flagged, and its movement wasn't stopped for pain. */
 export function isEligibleSet(inst: ExerciseInstance, x: SetRecord): boolean {
-  return x.completed && x.type !== 'warmup' && !x.pain && !inst.painStopped;
+  return isLoggedWork(x) && x.type !== 'warmup' && !x.pain && !inst.painStopped;
 }
 
 export function eligibleSets(s: Session): { inst: ExerciseInstance; set: SetRecord }[] {
@@ -184,7 +185,7 @@ function strictPrView(s: Session): Session {
           const n = (ordinal.get(side) ?? 0) + 1;
           ordinal.set(side, n);
           const planned = n <= e.targetSets;
-          return planned && x.completed && !x.incomplete && !x.pain && isCleanSet(e, x) && !!x.rir && GOOD_RIR.includes(x.rir);
+          return planned && isLoggedWork(x) && !x.incomplete && !x.pain && isCleanSet(e, x) && !!x.rir && GOOD_RIR.includes(x.rir);
         });
         return { ...e, sets };
       }),

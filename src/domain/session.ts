@@ -1,6 +1,7 @@
 import type { ExerciseInstance, Session, SessionStatus, SetRecord, Side } from './types.ts';
 import { getExercise, type ExerciseDefinition } from './exercises.ts';
 import { dateKey, nowIso, uid } from './util.ts';
+import { hasAmount, isLoggedWork } from './work.ts';
 
 // Pure session operations. Every function returns a new Session; persistence happens in the data layer.
 
@@ -130,7 +131,7 @@ export function removeSet(s: Session, instanceId: string, setId: string): Sessio
   return mapInstance(s, instanceId, (e) => ({ ...e, sets: e.sets.filter((x) => x.id !== setId) }));
 }
 
-export type CompleteResult = { ok: true; session: Session } | { ok: false; reason: 'pain_stopped' | 'missing_value' };
+export type CompleteResult = { ok: true; session: Session } | { ok: false; reason: 'pain_stopped' | 'missing_value' | 'zero_value' };
 
 export function completeSet(s: Session, instanceId: string, setId: string, at = new Date()): CompleteResult {
   const inst = s.exercises.find((e) => e.id === instanceId);
@@ -138,6 +139,7 @@ export function completeSet(s: Session, instanceId: string, setId: string, at = 
   if (!inst || !set) return { ok: false, reason: 'missing_value' };
   if (inst.painStopped) return { ok: false, reason: 'pain_stopped' };
   if (set.reps === undefined && set.seconds === undefined) return { ok: false, reason: 'missing_value' };
+  if (!hasAmount(set)) return { ok: false, reason: 'zero_value' }; // F-03: 0 reps / 0 s is not a completed set
   return { ok: true, session: updateSet(s, instanceId, setId, { completed: true, completedAt: at.toISOString() }) };
 }
 
@@ -177,7 +179,7 @@ export function countSets(s: Session): { completed: number; planned: number } {
   let planned = 0;
   for (const e of s.exercises) for (const x of e.sets) {
     planned++;
-    if (x.completed) completed++;
+    if (isLoggedWork(x)) completed++;
   }
   return { completed, planned };
 }
@@ -220,7 +222,7 @@ export function previousPerformance(sessions: Session[], exerciseId: string, exc
   for (const s of done) {
     const sets = s.exercises
       .filter((e) => e.exerciseId === exerciseId)
-      .flatMap((e) => e.sets.filter((x) => x.completed && x.type !== 'warmup'));
+      .flatMap((e) => e.sets.filter((x) => isLoggedWork(x) && x.type !== 'warmup'));
     if (sets.length) return { sessionId: s.id, dateKey: s.dateKey, sets };
   }
   return undefined;

@@ -5,6 +5,7 @@ import { convertLoad } from '../util.ts';
 import { CONFIG, RULES_VERSION, type ReasonCode } from './rules.ts';
 import { wasPoorDay, type ReadinessAssessment } from './readiness.ts';
 import { allClean, hasBreakdown } from '../form.ts';
+import { isLoggedWork } from '../work.ts';
 
 // Per-exercise progression (spec §6.3–6.4). Pure: same inputs, same output.
 // Only completed working sets from the same exercise ID are compared; warm-ups never count,
@@ -67,13 +68,14 @@ export function exposuresOf(sessions: Session[], exerciseId: string, excludeSess
   for (const s of done) {
     const inst = s.exercises.find((e) => e.exerciseId === exerciseId);
     if (!inst) continue;
-    if (!inst.painStopped && !inst.sets.some((x) => x.completed)) continue;
+    if (!inst.painStopped && !inst.sets.some(isLoggedWork)) continue;
     out.push({ sessionId: s.id, dateKey: s.dateKey, endedAt: s.endedAt ?? s.updatedAt, status: s.status, ...(s.readiness ? { readiness: s.readiness } : {}), inst });
   }
   return out;
 }
 
-const working = (sets: SetRecord[]) => sets.filter((x) => x.completed && x.type === 'working');
+// A completed 0-rep/0-second set from an older build is not work: it reads as a missing set (hold), never as a failure (F-03).
+const working = (sets: SetRecord[]) => sets.filter((x) => isLoggedWork(x) && x.type === 'working');
 
 /** Known loads in the unit that matches the exercise history (or the preferred unit). Never inferred. */
 export function loadsFor(equipment: EquipmentProfile | undefined, unit: Unit): { unit: Unit; loads: number[] } {
@@ -174,13 +176,13 @@ export function recommend(def: ExerciseDefinition, ctx: RecommendContext): Recom
     ...(def.metric === 'time' ? { seconds: last?.inst.targetSeconds ?? def.defaultSeconds ?? 20 } : {}),
     ...(lastBand ? { bandLabel: lastBand } : {}),
     ...(setupNote ? { setupNote } : {}),
-    inputs: { exposures: exps.length, tier: ctx.assessment.tier, ...(last ? { lastDateKey: last.dateKey, lastSets: summarize(def, last.inst.sets.filter((x) => x.completed)) } : {}) },
+    inputs: { exposures: exps.length, tier: ctx.assessment.tier, ...(last ? { lastDateKey: last.dateKey, lastSets: summarize(def, last.inst.sets.filter(isLoggedWork)) } : {}) },
   };
 
   // ---------------------------------------------------------------- calibration: never tested
   const withWorking = exps.filter((e) => working(e.inst.sets).length > 0);
   if (withWorking.length === 0) {
-    const practice = last?.inst.sets.filter((x) => x.completed && x.type === 'practice') ?? [];
+    const practice = last?.inst.sets.filter((x) => isLoggedWork(x) && x.type === 'practice') ?? [];
     rec.action = 'calibrate';
     rec.practiceSet = true;
     if (baseRange) {

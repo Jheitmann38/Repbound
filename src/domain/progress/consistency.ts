@@ -1,6 +1,7 @@
 import type { Profile, Session } from '../types.ts';
 import { weekStartKey } from '../util.ts';
 import { targetForWeek } from '../game/ledger.ts';
+import { hasLoggedWork } from '../work.ts';
 
 // Weekly training consistency (spec §4, §9). Read-only view of raw sessions.
 // Same counting rule as the Today weekly card (coach/schedule.ts weekStatus): finished sessions
@@ -10,7 +11,8 @@ import { targetForWeek } from '../game/ledger.ts';
 export const RANGE_WEEKS = [4, 12, 26] as const;
 export type RangeWeeks = (typeof RANGE_WEEKS)[number];
 
-const finished = (s: Session) => s.status === 'completed' || s.status === 'partial';
+// Finished (completed or ended early) with at least one set of logged work (F-03: zero reps isn't a training day).
+const finished = (s: Session) => (s.status === 'completed' || s.status === 'partial') && hasLoggedWork(s);
 
 /** YYYY-MM-DD plus whole days, on the calendar (DST-proof). */
 export function addDays(key: string, days: number): string {

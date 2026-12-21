@@ -1,6 +1,7 @@
 import type { Experience, Profile, Session } from '../types.ts';
 import { weekStartKey } from '../util.ts';
 import { CONFIG } from './rules.ts';
+import { hasLoggedWork } from '../work.ts';
 
 // Weekly rhythm and breaks (spec §6.1, §6.5). Flexible targets, no make-up volume, no penalties.
 
@@ -43,7 +44,8 @@ export function targetLabel(t: WeeklyTarget | undefined): string {
   return t.min === t.max ? `${t.min} a week` : `${t.min}–${t.max} a week`;
 }
 
-const finished = (s: Session) => s.status === 'completed' || s.status === 'partial';
+// Finished (completed or ended early) with at least one set of logged work (F-03: zero reps isn't a training day).
+const finished = (s: Session) => (s.status === 'completed' || s.status === 'partial') && hasLoggedWork(s);
 
 /** Whole calendar days between two YYYY-MM-DD keys (DST-proof: computed on dates, not instants). */
 export function daysBetween(a: string, b: string): number {
