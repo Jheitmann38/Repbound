@@ -1,7 +1,7 @@
 /* Repbound service worker — generated at build time from src/sw.template.js.
  * Caches only the static app shell. Never touches IndexedDB (user data) and never fetches third-party URLs. */
-const CACHE = 'repbound-0.2.0-bf84ef784a38';
-const PRECACHE = ["./","./index.html","./assets/app-TITTJSLZ.js","./assets/app-KEHBHPHP.css","./manifest.webmanifest","./icons/apple-touch-icon.png","./icons/icon-192.png","./icons/icon-512.png","./icons/icon-maskable-512.png","./icons/icon.svg"];
+const CACHE = 'repbound-0.3.0-alpha.2-0b9f2439fb0c';
+const PRECACHE = ["./","./index.html","./assets/app-KSN4ZW6W.js","./assets/app-BMLS3HJL.css","./manifest.webmanifest","./icons/apple-touch-icon.png","./icons/icon-192.png","./icons/icon-512.png","./icons/icon-maskable-512.png","./icons/icon.svg"];
 
 self.addEventListener('install', (event) => {
   // Install completes only after every shell file is cached, so "offline ready" is real.
