@@ -67,3 +67,67 @@ test('F-11: after a pain stop, logged sets can\'t be edited, removed or undone',
   assert.deepEqual(S.removeSet(s, e.id, id).exercises[0], before);
   assert.deepEqual(S.completeSet(s, e.id, id), { ok: false, reason: 'pain_stopped' });
 });
+
+// ---------------------------------------------------------------- F-06, F-09, F-10 (coach details), plus the same cross-unit issue in recommend()
+
+import { assessReadiness, inEquipmentUnit, practiceAdvice, recommend } from '../../src/domain/coach/index.ts';
+import type { SetRecord } from '../../src/domain/types.ts';
+
+const lbKit: EquipmentProfile = { id: 'lbk', name: 'Kit', location: 'home', active: true, createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z', items: [{ id: 'f', kind: 'dumbbell_fixed', unit: 'lb', weights: [10, 15, 16, 20] }] };
+const go = assessReadiness({ at: '', skipped: false, sleep: 'good', energy: 'ready', soreness: 'none', pain: false });
+let k = 0;
+function ex(day: string, exerciseId: string, sets: Partial<SetRecord>[], o: { targetSets?: number; painStopped?: boolean; min?: number; max?: number } = {}): Session {
+  const def = getExercise(exerciseId)!;
+  k++;
+  return {
+    id: `r${k}-${day}`, title: 'F', source: 'manual', status: 'completed', dateKey: day, timezone: 'UTC',
+    createdAt: `${day}T12:00:00Z`, updatedAt: `${day}T13:00:00Z`, startedAt: `${day}T12:00:00Z`, endedAt: `${day}T13:00:00Z`,
+    exercises: [{
+      id: `ri${k}`, exerciseId, targetSets: o.targetSets ?? sets.length, restSec: 90, form: 'clean',
+      ...(def.metric === 'reps' ? { targetRepsMin: o.min ?? def.defaultReps![0], targetRepsMax: o.max ?? def.defaultReps![1] } : {}),
+      ...(o.painStopped ? { painStopped: true } : {}),
+      sets: sets.map((x, j) => ({ id: `rx${k}-${j}`, type: 'working', convention: def.convention, completed: true, ...x }) as SetRecord),
+    }],
+  };
+}
+const CURL = getExercise('db_curl')!;
+const at = (load: number, unit: 'lb' | 'kg', reps: number[], rir: SetRecord['rir'] = '2-3') => reps.map((r, j) => ({ load: { value: load, unit }, reps: r, ...(j === reps.length - 1 ? { rir } : {}) }));
+
+test('F-06/Q20: practice advice works when the set and the equipment use different units', () => {
+  assert.deepEqual(practiceAdvice('4+', { value: 6.8, unit: 'kg' }, lbKit), { kind: 'try_next', load: { value: 16, unit: 'lb' } });
+  assert.deepEqual(practiceAdvice('4+', { value: 15, unit: 'lb' }, lbKit), { kind: 'try_next', load: { value: 16, unit: 'lb' } });
+  assert.deepEqual(practiceAdvice('0', { value: 6.8, unit: 'kg' }, lbKit), { kind: 'lighter', load: { value: 10, unit: 'lb' } });
+  assert.equal(inEquipmentUnit({ value: 6.8, unit: 'kg' }, 'lb', [15, 16]), 15, 'matches the listed dumbbell');
+  assert.ok(Math.abs(inEquipmentUnit({ value: 7.5, unit: 'kg' }, 'lb', [15, 16]) - 16.53) < 0.01, 'no listed match: plain conversion');
+});
+
+test('Q20: a kg history on lb equipment steps to the next real dumbbell, never the same one', () => {
+  const r = recommend(CURL, { sessions: [ex('2026-03-01', 'db_curl', at(6.8, 'kg', [12, 12]))], equipment: lbKit, unit: 'kg', assessment: go });
+  assert.equal(r.action, 'increase_load');
+  assert.deepEqual(r.load, { value: 16, unit: 'lb' });
+});
+
+test('F-09: at the rep ceiling with the heaviest weight, the coach holds and says why (no "add 0 reps")', () => {
+  const heavy = { ...lbKit, items: [{ id: 'f', kind: 'dumbbell_fixed' as const, unit: 'lb' as const, weights: [10, 20] }] };
+  const r = recommend(CURL, { sessions: [ex('2026-03-01', 'db_curl', at(20, 'lb', [20, 20, 20]), { min: 18, max: 20 })], equipment: heavy, unit: 'lb', assessment: go });
+  assert.equal(r.action, 'hold');
+  assert.equal(r.reasons[0], 'REP_CEILING_REACHED');
+  assert.ok(r.reasons.includes('AT_MAX_KNOWN_LOAD'));
+  // Below the ceiling it still adds reps.
+  const below = recommend(CURL, { sessions: [ex('2026-03-01', 'db_curl', at(20, 'lb', [12, 12]))], equipment: heavy, unit: 'lb', assessment: go });
+  assert.equal(below.action, 'add_reps');
+  assert.ok((below.repTotalTarget ?? 0) > 24);
+});
+
+test('F-10: plateau needs complete comparable exposures; lb and kg of the same dumbbell compare equal', () => {
+  const kit = { ...lbKit, items: [{ id: 'f', kind: 'dumbbell_fixed' as const, unit: 'lb' as const, weights: [15, 20] }] };
+  const rec = (s: Session[]) => recommend(CURL, { sessions: s, equipment: kit, unit: 'lb', assessment: go });
+  // Same 15 lb dumbbell logged as lb, kg, lb with no gain → plateau.
+  const mixedUnits = [ex('2026-03-01', 'db_curl', at(15, 'lb', [10, 9])), ex('2026-03-04', 'db_curl', at(6.8, 'kg', [10, 9])), ex('2026-03-07', 'db_curl', at(15, 'lb', [9, 9]))];
+  assert.ok(rec(mixedUnits).reasons.includes('PLATEAU'));
+  // An exposure in the window that was stopped for pain or missed a set doesn't form a plateau.
+  const withPain = [ex('2026-03-01', 'db_curl', at(15, 'lb', [10, 9])), ex('2026-03-04', 'db_curl', at(15, 'lb', [10]), { targetSets: 2, painStopped: true }), ex('2026-03-07', 'db_curl', at(15, 'lb', [9, 9]))];
+  assert.ok(!rec(withPain).reasons.includes('PLATEAU'));
+  const withMissing = [ex('2026-03-01', 'db_curl', at(15, 'lb', [10, 9])), ex('2026-03-04', 'db_curl', at(15, 'lb', [10]), { targetSets: 2 }), ex('2026-03-07', 'db_curl', at(15, 'lb', [9, 9]))];
+  assert.ok(!rec(withMissing).reasons.includes('PLATEAU'));
+});

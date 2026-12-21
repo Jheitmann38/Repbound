@@ -1,7 +1,7 @@
 import type { EquipmentProfile, ExerciseInstance, Readiness, RirBand, Session, SetRecord, Unit } from '../types.ts';
 import type { ExerciseDefinition } from '../exercises.ts';
 import { knownDumbbellLoads } from '../equipment.ts';
-import { convertLoad } from '../util.ts';
+import { convertLoad, toKg } from '../util.ts';
 import { CONFIG, RULES_VERSION, type ReasonCode } from './rules.ts';
 import { wasPoorDay, type ReadinessAssessment } from './readiness.ts';
 import { allClean, hasBreakdown } from '../form.ts';
@@ -95,6 +95,18 @@ export function isLargeJump(from: number, to: number, unit: Unit): boolean {
 
 const nextUp = (loads: number[], v: number) => loads.find((w) => w > v + 1e-9);
 const nextDown = (loads: number[], v: number) => [...loads].reverse().find((w) => w < v - 1e-9);
+
+/**
+ * A logged load expressed in the equipment's unit (Q20, F-06). A converted value within 1.5% of a listed
+ * weight is that weight (6.8 kg is the 15 lb dumbbell, not 14.99 lb), so "next weight up" never lands on
+ * the same dumbbell. Otherwise the plain conversion is used. Raw logged values are never rewritten.
+ */
+export function inEquipmentUnit(load: Load, unit: Unit, loads: number[]): number {
+  if (load.unit === unit) return load.value;
+  const v = convertLoad(load.value, load.unit, unit);
+  const near = loads.find((w) => Math.abs(w - v) <= w * 0.015);
+  return near ?? v;
+}
 
 /**
  * Effective per-set results. For unilateral movements each set index takes the weaker side,
@@ -216,7 +228,7 @@ export function recommend(def: ExerciseDefinition, ctx: RecommendContext): Recom
   const presentLoads = eff.loads.filter((l): l is Load => !!l);
   const minLoad = presentLoads.length ? presentLoads.reduce((a, b) => (convertLoad(b.value, b.unit, a.unit) < a.value ? b : a)) : undefined;
   if (minLoad) rec.load = { ...minLoad };
-  const cur = minLoad && minLoad.unit === unit ? minLoad.value : minLoad ? convertLoad(minLoad.value, minLoad.unit, unit) : undefined;
+  const cur = minLoad ? inEquipmentUnit(minLoad, unit, loads) : undefined;
   const hold = (code: ReasonCode): Recommendation => {
     rec.action = 'hold';
     rec.reasons.push(code);
@@ -296,6 +308,11 @@ export function recommend(def: ExerciseDefinition, ctx: RecommendContext): Recom
     rec.repsMin = min;
     rec.repsMax = Math.min(CONFIG.maxRepCeiling, max + 2);
     rec.repTotalTarget = Math.min(total + 2, eff.values.length * rec.repsMax);
+    // F-09: already at the rep ceiling, so there are no reps left to add. Say so and hold rather than "add 0 reps".
+    if (rec.repTotalTarget <= total) {
+      rec.action = 'hold';
+      rec.reasons.push('REP_CEILING_REACHED');
+    }
   };
 
   if (allTop) {
@@ -386,11 +403,18 @@ function isPlateau(def: ExerciseDefinition, exps: Exposure[], min: number, max: 
   const n = CONFIG.plateauExposures;
   const recent = exps.slice(0, n);
   if (recent.length < n) return false;
-  const keys = recent.map((e) => {
+  // F-10: only complete, comparable exposures form a plateau window. A pain stop, a missing or unfinished set,
+  // or mixed loads in any of the last N breaks it (no plateau claimed). Loads compare canonically (lb = kg).
+  const kg = (l: Load) => Math.round(toKg(l.value, l.unit) * 10) / 10;
+  const keys: string[] = [];
+  for (const e of recent) {
     const sets = working(e.inst.sets);
-    const l = sets[0]?.load;
-    return `${l ? `${l.value}${l.unit}` : 'bw'}|${e.inst.targetRepsMin ?? min}-${e.inst.targetRepsMax ?? max}|${e.inst.targetSets}`;
-  });
+    const v = effective(def, sets);
+    if (e.inst.painStopped || v.incomplete || v.values.length < e.inst.targetSets) return false;
+    const ls = new Set(sets.map((x) => (x.load ? String(kg(x.load)) : 'bw')));
+    if (ls.size !== 1) return false;
+    keys.push(`${[...ls][0]}|${e.inst.targetRepsMin ?? min}-${e.inst.targetRepsMax ?? max}|${e.inst.targetSets}`);
+  }
   if (new Set(keys).size !== 1) return false;
   const totals = recent.map((e) => effective(def, working(e.inst.sets)).values.reduce((a, b) => a + b, 0));
   return totals[0]! <= totals[n - 1]!;
@@ -405,13 +429,13 @@ export type PracticeAdvice = { kind: 'try_next'; load: Load } | { kind: 'keep' }
 export function practiceAdvice(rir: RirBand | undefined, load: Load | undefined, equipment: EquipmentProfile | undefined): PracticeAdvice {
   if (!load || !rir || rir === 'unknown') return { kind: 'keep' };
   const { unit, loads } = loadsFor(equipment, load.unit);
-  if (unit !== load.unit) return { kind: 'keep' };
+  const v = inEquipmentUnit(load, unit, loads); // F-06: a kg practice set on lb equipment (or the reverse) still gets advice
   if (rir === '4+') {
-    const up = nextUp(loads, load.value);
-    return up !== undefined && !isLargeJump(load.value, up, unit) ? { kind: 'try_next', load: { value: up, unit } } : { kind: 'keep' };
+    const up = nextUp(loads, v);
+    return up !== undefined && !isLargeJump(v, up, unit) ? { kind: 'try_next', load: { value: up, unit } } : { kind: 'keep' };
   }
   if (rir === '0' || rir === '1') {
-    const down = nextDown(loads, load.value);
+    const down = nextDown(loads, v);
     return down !== undefined ? { kind: 'lighter', load: { value: down, unit } } : { kind: 'lighter' };
   }
   return { kind: 'keep' };

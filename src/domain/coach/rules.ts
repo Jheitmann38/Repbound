@@ -2,7 +2,7 @@
 // so history shows exactly which rules produced it. Thresholds are conservative design defaults
 // from the product spec (§6), not medical or universal exercise-science limits.
 
-export const RULES_VERSION = 'coach-1.1.0'; // 1.1.0: self-reported form gates load increases and holds/reduces on breakdown (relay 034). 1.0.1: weekly target is met at its minimum
+export const RULES_VERSION = 'coach-1.2.0'; // 1.2.0 (relay 037): abandoned workouts never drive progression; zero sets aren't work; pain regions include secondary movers; cross-unit loads match listed weights; rep-ceiling hold; plateau only over complete comparable exposures. 1.1.0: form evidence (034)
 
 export const CONFIG = {
   /** Load-jump guardrail: a step is "large" if it exceeds this fraction of the current load… */
@@ -35,7 +35,7 @@ export type ReasonCode =
   | 'INCREASE_LOAD' | 'ADD_REPS' | 'HOLD_TOP_EFFORT_UNKNOWN' | 'HOLD_NEAR_FAILURE' | 'HOLD_UNFINISHED' | 'REDUCE_BELOW_RANGE'
   | 'LARGE_JUMP' | 'AT_MAX_KNOWN_LOAD' | 'PLATEAU' | 'INCOMPLETE_DATA' | 'MIXED_LOADS' | 'POOR_DAY_NOT_COUNTED'
   // self-reported form
-  | 'HOLD_FORM_UNCONFIRMED' | 'HOLD_FORM_BREAKDOWN' | 'REDUCE_REPEATED_BREAKDOWN'
+  | 'HOLD_FORM_UNCONFIRMED' | 'REP_CEILING_REACHED' | 'HOLD_FORM_BREAKDOWN' | 'REDUCE_REPEATED_BREAKDOWN'
   // modalities
   | 'BW_ADD_REPS' | 'BW_VARIANT_READY' | 'BAND_ADD_REPS' | 'BAND_NEXT_READY' | 'TIME_ADD' | 'TIME_HOLD' | 'UNILATERAL_CONSERVATIVE'
   // readiness and schedule
@@ -64,6 +64,7 @@ export const REASON_TEXT: Record<ReasonCode, string> = {
   PLATEAU: 'No change over the last few sessions. Check your rest, sleep, setup and form. The plan holds steady rather than pushing harder.',
   INCOMPLETE_DATA: 'Last time had missing sets or weights, so no progression from it. Repeat and log each set.',
   MIXED_LOADS: 'Last time used different weights across sets. Repeating the lighter one so the sets are comparable.',
+  REP_CEILING_REACHED: 'You\'ve reached the top of a sensible rep range here. Keep this setup, try a slightly harder variation, or add heavier equipment in Settings when you have it.',
   POOR_DAY_NOT_COUNTED: 'Last session followed poor sleep or low energy, so it doesn\'t count as a loss of strength.',
   BW_ADD_REPS: 'Bodyweight progression: aim for 1–2 more clean reps with the same setup.',
   BW_VARIANT_READY: 'Top of the range with reps to spare. When you\'re comfortable, try a slightly harder stable setup and record it.',

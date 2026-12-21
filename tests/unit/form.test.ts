@@ -55,7 +55,7 @@ test('form state: breakdown wins over any clean tick; clean needs explicit evide
   assert.equal(allClean({}, []), false, 'no sets is never clean');
   assert.equal(allClean({}, [{ form: 'clean' }, {}]), false);
   assert.equal(allClean({ form: 'clean' }, [{}, {}]), true);
-  assert.equal(RULES_VERSION, 'coach-1.1.0');
+  assert.ok(RULES_VERSION >= 'coach-1.1.0', 'form rules are part of coach-1.1.0 and later');
 });
 
 test('Q02 with form: unreported or partly clean holds with an explanation; movement-level or every-set clean increases', () => {
