@@ -383,7 +383,7 @@ test('backup v3: game fields round-trip, v2 backups still import, malformed game
     sessions: [sess(day(0), 'db_bench_press', [{ reps: 10, load: 15, form: 'clean', rir: '2-3' }])],
   };
   const b = makeBackup(app, '0.3.0');
-  assert.equal(b.schemaVersion, 3);
+  assert.equal(b.schemaVersion, 4); // v4 (Part 2B) only added avatar choices
   const r = parseBackup(serializeBackup(b));
   assert.ok(r.ok);
   assert.deepEqual(r.backup.data, app);

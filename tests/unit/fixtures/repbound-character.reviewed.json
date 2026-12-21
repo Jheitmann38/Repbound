@@ -1,0 +1,248 @@
+{
+  "catalogVersion": "quests-2026-12-20-r2",
+  "skills": [
+    {
+      "questId": "q-learn-movement",
+      "branch": "technique",
+      "icon": "book"
+    },
+    {
+      "questId": "q-clean-form-repeat",
+      "branch": "technique",
+      "icon": "repeat"
+    },
+    {
+      "questId": "q-weekly-challenge",
+      "branch": "consistency",
+      "icon": "calendar"
+    },
+    {
+      "questId": "q-sessions-milestone-10",
+      "branch": "consistency",
+      "icon": "medal"
+    },
+    {
+      "questId": "q-sessions-milestone-25",
+      "branch": "consistency",
+      "icon": "shield"
+    },
+    {
+      "questId": "q-sessions-milestone-50",
+      "branch": "consistency",
+      "icon": "trophy"
+    },
+    {
+      "questId": "q-recovery",
+      "branch": "recovery",
+      "icon": "heart"
+    },
+    {
+      "questId": "q-equipment-inventory",
+      "branch": "personal",
+      "icon": "toolbox"
+    },
+    {
+      "questId": "q-pr-improvement",
+      "branch": "personal",
+      "icon": "star"
+    }
+  ],
+  "tiers": [
+    {
+      "level": 1,
+      "name": "Ash Mantle",
+      "detail": "Short angular cloak"
+    },
+    {
+      "level": 2,
+      "name": "Cinder Mask",
+      "detail": "Half mask with a pointed chin"
+    },
+    {
+      "level": 3,
+      "name": "Coal Veil",
+      "detail": "Split hood with a high peak"
+    },
+    {
+      "level": 5,
+      "name": "Forge Emblem",
+      "detail": "Round clasp with an anvil cutout"
+    },
+    {
+      "level": 8,
+      "name": "Scale Armor",
+      "detail": "Three stepped shoulder plates"
+    },
+    {
+      "level": 12,
+      "name": "Steel Wings",
+      "detail": "Paired wing-shaped back plates"
+    },
+    {
+      "level": 18,
+      "name": "Iron Gauntlets",
+      "detail": "Wide flared cuffs"
+    },
+    {
+      "level": 25,
+      "name": "Sunburst Helm",
+      "detail": "Helmet with a fan of rays"
+    },
+    {
+      "level": 35,
+      "name": "Anvil Boots",
+      "detail": "Broad squared greaves"
+    },
+    {
+      "level": 50,
+      "name": "Star Circlet",
+      "detail": "Five-point crown above a forked cape"
+    }
+  ],
+  "fixtures": [
+    {
+      "xp": 0,
+      "level": 1,
+      "rank": "Recruit",
+      "tier": 1
+    },
+    {
+      "xp": 499,
+      "level": 1,
+      "rank": "Recruit",
+      "tier": 1
+    },
+    {
+      "xp": 500,
+      "level": 2,
+      "rank": "Recruit",
+      "tier": 2
+    },
+    {
+      "xp": 999,
+      "level": 2,
+      "rank": "Recruit",
+      "tier": 2
+    },
+    {
+      "xp": 1000,
+      "level": 3,
+      "rank": "Recruit",
+      "tier": 3
+    },
+    {
+      "xp": 1999,
+      "level": 4,
+      "rank": "Recruit",
+      "tier": 3
+    },
+    {
+      "xp": 2000,
+      "level": 5,
+      "rank": "Apprentice",
+      "tier": 4
+    },
+    {
+      "xp": 3499,
+      "level": 7,
+      "rank": "Apprentice",
+      "tier": 4
+    },
+    {
+      "xp": 3500,
+      "level": 8,
+      "rank": "Apprentice",
+      "tier": 5
+    },
+    {
+      "xp": 4499,
+      "level": 9,
+      "rank": "Apprentice",
+      "tier": 5
+    },
+    {
+      "xp": 4500,
+      "level": 10,
+      "rank": "Iron Adept",
+      "tier": 5
+    },
+    {
+      "xp": 5499,
+      "level": 11,
+      "rank": "Iron Adept",
+      "tier": 5
+    },
+    {
+      "xp": 5500,
+      "level": 12,
+      "rank": "Iron Adept",
+      "tier": 6
+    },
+    {
+      "xp": 8499,
+      "level": 17,
+      "rank": "Iron Adept",
+      "tier": 6
+    },
+    {
+      "xp": 8500,
+      "level": 18,
+      "rank": "Iron Adept",
+      "tier": 7
+    },
+    {
+      "xp": 9499,
+      "level": 19,
+      "rank": "Iron Adept",
+      "tier": 7
+    },
+    {
+      "xp": 9500,
+      "level": 20,
+      "rank": "Forge Knight",
+      "tier": 7
+    },
+    {
+      "xp": 11999,
+      "level": 24,
+      "rank": "Forge Knight",
+      "tier": 7
+    },
+    {
+      "xp": 12000,
+      "level": 25,
+      "rank": "Forge Knight",
+      "tier": 8
+    },
+    {
+      "xp": 16999,
+      "level": 34,
+      "rank": "Forge Knight",
+      "tier": 8
+    },
+    {
+      "xp": 17000,
+      "level": 35,
+      "rank": "Vanguard",
+      "tier": 9
+    },
+    {
+      "xp": 24499,
+      "level": 49,
+      "rank": "Vanguard",
+      "tier": 9
+    },
+    {
+      "xp": 24500,
+      "level": 50,
+      "rank": "Ascendant",
+      "tier": 10
+    },
+    {
+      "xp": 25000,
+      "level": 51,
+      "rank": "Ascendant",
+      "tier": 10
+    }
+  ]
+}

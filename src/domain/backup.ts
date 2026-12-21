@@ -85,6 +85,8 @@ function checkGameFields(p: Record<string, unknown>, errors: string[]): void {
       if (!isObj(x) || !isStr(x.id) || !isStr(x.at) || !isStr(x.dateKey) || !/^\d{4}-\d{2}-\d{2}$/.test(x.dateKey) || x.recommended !== 'recovery' || (x.source !== undefined && x.source !== 'readiness' && x.source !== 'user')) errors.push(`profile.checkIns[${i}] invalid`);
     });
   }
+  // v4: avatar choices. Only the shape is checked; unknown tier numbers are ignored when shown (avatarFor).
+  if (p.avatar !== undefined && (!isObj(p.avatar) || !Array.isArray(p.avatar.hidden) || p.avatar.hidden.some((t) => !isNum(t)))) errors.push('profile.avatar invalid');
   if (p.weeklyTargetHistory !== undefined && (!Array.isArray(p.weeklyTargetHistory) || p.weeklyTargetHistory.some((h) => !isObj(h) || !isStr(h.fromDateKey) || !isObj(h.target) || !isNum(h.target.min) || !isNum(h.target.max)))) errors.push('profile.weeklyTargetHistory invalid');
 }
 
@@ -135,9 +137,9 @@ export function parseBackup(text: string): ParseResult {
 }
 
 /**
- * Brings older data up to the current schema. v1 → v2 → v3 only added optional fields
+ * Brings older data up to the current schema. v1 → v2 → v3 → v4 only added optional fields
  * (v2: readiness, plan, coach advice, effort flags, weekly target; v3: form, learned, equipment
- * confirmation, check-ins, target history), so older records are valid as-is. XP is never stored: it is recomputed.
+ * confirmation, check-ins, target history; v4: avatar cosmetic choices), so older records are valid as-is. XP is never stored: it is recomputed.
  * Raw values are never rewritten.
  */
 export function migrateData(data: AppData, fromVersion: number): AppData {

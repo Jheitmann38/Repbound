@@ -38,7 +38,7 @@
 - [x] Product QA (conditional pass) and fixes: Windows paths, app-only privacy test, legacy save wait
 - [x] Owner: iPhone check after deploy (installed build matches server, history intact; 2026-12-21)
 
-## Phase 3: Character & progress (part 1 live; part 2A built on relay-dev, in QA)
+## Phase 3: Character & progress (part 1 live; part 2A approved and 2B built on relay-dev, in QA)
 - [x] Idempotent XP ledger (§8): derived from raw records, deterministic event IDs (ID, source, timestamp, rule version `game-1.1.0`, amount, eligibility); workout 100 / partial 40 capped at one credited session per day; technique checklist 20 per variant; weekly target 100 per week; recovery check-in 25 per day (excluded by a credited workout that day)
 - [x] Levels (floor(XP/500)+1) and ranks Recruit → Ascendant
 - [x] Approved nine-quest catalog integrated (`src/domain/game/catalog.ts`, version `quests-2026-12-20-r2`), each awarded once per ID
@@ -46,10 +46,10 @@
 - [x] Character screen: rank, level, XP bar, quest progress, recent XP; avatar/cosmetics labelled as not built
 - [x] Tests: eligibility, duplicate prevention (rebuild, reorder, restart, edit, re-import, renamed copies), recovery conflicts, milestone thresholds, breaks, PR quest exclusions, coach independence, v3 backup validation; e2e character flow with reload
 - [x] Product decisions applied (`STATUS.md`): credited sessions, minimum target everywhere, user-chosen recovery check-ins, PR quest clarifications (timed holds excluded), calibration from valid exposures only, forward-only target changes; regression tests added; merged to `main`
-- [x] Part 2A (`relay-dev`, awaiting QA): achievement metadata, earned/locked states with unlock requirements, four skill-tree branches (Technique, Consistency, Recovery, Personal Progress) from `repbound-character.reviewed.json`; state derived from the ledger, XP rules unchanged; unit + e2e (fresh, qualifying completion, reload, 320/390 px)
+- [x] Part 2A (`relay-dev`, approved at eac5199): achievement metadata, earned/locked states with unlock requirements, four skill-tree branches (Technique, Consistency, Recovery, Personal Progress) from `repbound-character.reviewed.json`; state derived from the ledger, XP rules unchanged; unit + e2e (fresh, qualifying completion, reload, 320/390 px)
 - [x] QA 016: update e2e save race fixed (wait for stored target, baseline on A, stored-vs-UI check on B); app reloads go through a reload gate (live save check, workout re-check, held reload with Restart retry; QA 018); Edge channel option
 - [x] `package-lock.json` (`relay-dev`): registry.npmjs.org only, `npm ci` + `npm run check` pass
-- [ ] Part 2B: 10 symbolic avatar cosmetic tiers, muscle-group visualization (§8)
+- [x] Part 2B (`relay-dev`, awaiting QA): layered SVG avatar with rank aura; 10 reviewed cosmetic tiers with locked states and show/hide choices (schema v4 `profile.avatar`); muscle-group training effort (`effort-1.0.0`) with calculation explained, text equivalents and "Game progress—not measured muscle size."; unit + e2e (tier boundaries, persistence, locked, empty/trained, v3 backups, themes, reduced motion, 320/390 px)
 - [ ] Progress dashboard: PRs, consistency, optional body weight/BIA estimates with source labels (§9)
 
 ## Phase 4: QA & release candidate
@@ -73,7 +73,7 @@
 | Q18 | ✅ unit (9 malformed cases) + e2e round-trip |
 | Q19 | ◐ e2e: update between two real builds keeps data, one reload, blocked mid-workout; 0.2.0 and 0.3.0-alpha.2 published builds upgrade to 0.3.0-alpha.3 (script). iPhone check pending |
 | Q20 | ✅ unit: canonical load preserved; lb history stays lb under kg display; guardrail in kg |
-| Q21 | ◐ e2e 320/390 px dark/light, no overflow (incl. skill tree); full accessibility audit in Phase 4 |
+| Q21 | ◐ e2e 320/390 px dark/light, no overflow (incl. skill tree, avatar, gear, effort); reduced motion stops the aura; full accessibility audit in Phase 4 |
 | Q22 | ✅ privacy audit + e2e no off-origin requests |
 | Q23 | ✅ unit: training days by local date key across DST/midnight; XP credits one session per local date key |
 | Q24 | ◐ owner-verified Phase 1 on iPhone; Phase 2 device check and restore on device pending |

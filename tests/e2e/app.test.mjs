@@ -287,7 +287,7 @@ test('character: XP ledger, learning checklist, equipment confirm; reload never 
   assert.equal(await page.locator('.skill-node').count(), 9);
   // The very-low-energy check-in happened on a day with credited workouts, so the recovery quest is not awarded.
   assert.equal(await page.locator('.skill-node.earned', { hasText: 'Room for Rest' }).count(), 0);
-  await page.getByText('Game progress, not measured muscle size').waitFor();
+  await page.getByText('Game progress—not measured muscle size.', { exact: true }).waitFor(); // exact wording required by QA 020
   await shot('20-character');
 
   // Opening an exercise page alone doesn't count; ticking every item and confirming does.
@@ -365,6 +365,145 @@ test('skill tree: fresh profile all locked; a qualifying completion earns one ac
     await p.setViewportSize({ width: 320, height: 640 });
     await fits('skill tree earned 320');
     await treeShot('32-skill-tree-earned-320');
+  } finally {
+    await ctx.close();
+  }
+});
+
+// Fictional backup: `days` completed workouts on consecutive past days, rotating through a fixed set of exercises.
+function fictionalBackup(days, schemaVersion = 3) {
+  const plan = [
+    ['db_bench_press', 'chest_supported_db_row', 'goblet_squat'],
+    ['standing_db_shoulder_press', 'db_romanian_deadlift', 'db_curl'],
+    ['incline_db_press', 'band_row', 'standing_calf_raise', 'incline_plank'],
+  ];
+  const now = Date.now();
+  const iso = (t) => new Date(t).toISOString();
+  const key = (t) => iso(t).slice(0, 10);
+  const sessions = Array.from({ length: days }, (_, i) => {
+    const t = now - (days - i) * 86_400_000;
+    return {
+      id: `fx-${i}`, title: 'Fixture workout', source: 'manual', status: 'completed', dateKey: key(t), timezone: 'UTC',
+      createdAt: iso(t), updatedAt: iso(t + 3_600_000), startedAt: iso(t), endedAt: iso(t + 3_000_000),
+      exercises: plan[i % 3].map((exerciseId, j) => ({
+        id: `fx-${i}-${j}`, exerciseId, targetSets: 2, restSec: 90,
+        sets: [0, 1].map((k) => ({ id: `fx-${i}-${j}-${k}`, type: 'working', convention: 'per_dumbbell', completed: true, completedAt: iso(t + 600_000), reps: 10, load: { value: 15, unit: 'lb' } })),
+      })),
+    };
+  });
+  const t0 = iso(now - (days + 1) * 86_400_000);
+  return JSON.stringify({
+    format: 'repbound-backup', schemaVersion, appVersion: '0.3.0-alpha.3', createdAt: iso(now),
+    data: {
+      profile: { id: 'profile', createdAt: t0, updatedAt: t0, onboarding: { status: 'skipped', step: 0 }, experience: 'some', goals: [], priorityGroups: [], restrictions: [] },
+      settings: { id: 'settings', unit: 'lb', theme: 'dark', reduceMotion: false, defaultRestSec: 90 },
+      equipment: [],
+      sessions,
+    },
+  });
+}
+
+test('avatar and gear: early and advanced characters, tier locks, selection survives reload, older backup, themes, reduced motion, 320/390 px (Part 2B)', async () => {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+  const p = await ctx.newPage();
+  p.on('pageerror', (e) => {
+    throw e;
+  });
+  const fits = async (label) => {
+    const { sw, cw } = await p.evaluate(() => ({ sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth }));
+    assert.ok(sw <= cw + 1, `${label}: horizontal overflow ${sw} > ${cw}`);
+  };
+  const full = (name) => p.screenshot({ path: `${OUT}${name}.png`, fullPage: true, style: '.tabbar { visibility: hidden !important; }' });
+  const unlocked = () => p.locator('.cosmetic.unlocked').count();
+  const importBackup = async (name, text) => {
+    writeFileSync(`${OUT}${name}.json`, text);
+    await p.goto(base + '#/settings');
+    await p.getByTestId('import-input').setInputFiles(`${OUT}${name}.json`);
+    await p.getByRole('dialog', { name: 'Replace all data with this backup?' }).getByRole('button', { name: 'Replace my data' }).click();
+    await p.getByText('Backup restored.').waitFor();
+    await p.goto(base + '#/character');
+    await p.getByRole('heading', { name: 'Gear' }).waitFor();
+  };
+  try {
+    await p.goto(base);
+    await p.getByRole('button', { name: 'Skip setup' }).click();
+    await p.goto(base + '#/character');
+    await p.getByRole('heading', { name: 'Gear' }).waitFor();
+
+    // Fresh: level 1, Ash Mantle only, nine locked tiers with their unlock level.
+    const avatar = p.getByRole('img', { name: /^Recruit, level 1\. Faint ember aura\. Wearing Ash Mantle\.$/ });
+    await avatar.waitFor();
+    assert.equal(await p.locator('.cosmetic').count(), 10);
+    assert.equal(await unlocked(), 1);
+    await p.locator('.cosmetic.locked[data-tier="2"]', { hasText: 'Locked · unlocks at level 2 · 500 XP to go' }).waitFor();
+    await p.locator('.cosmetic.locked[data-tier="10"]', { hasText: 'Star Circlet' }).getByText('unlocks at level 50').waitFor();
+    assert.equal(await p.locator('.cosmetic.locked input').count(), 0, 'locked tiers have no control');
+    assert.equal(await p.getByText('Game progress—not measured muscle size.').count() >= 1, true);
+    await p.getByText('No counted sets yet.', { exact: false }).waitFor();
+    assert.equal(await p.locator('.effort-row[data-stage="0"]').count(), 12);
+    await fits('character fresh 390');
+    await full('40-character-fresh-390');
+
+    // Selection persists across reload.
+    const mantle = p.getByRole('checkbox', { name: 'Show Ash Mantle on avatar' });
+    await mantle.uncheck();
+    await p.getByRole('img', { name: /No gear shown\.$/ }).waitFor();
+    await p.reload();
+    await p.getByRole('heading', { name: 'Gear' }).waitFor();
+    assert.equal(await p.getByRole('checkbox', { name: 'Show Ash Mantle on avatar' }).isChecked(), false);
+    assert.equal(await p.locator('svg.avatar').getAttribute('data-worn'), '');
+    await p.getByRole('checkbox', { name: 'Show Ash Mantle on avatar' }).check();
+
+    // Early trained character from an older (schema v3) backup: 12 workouts → level 3, tiers 1–3.
+    await importBackup('early-v3', fictionalBackup(12, 3));
+    await p.getByRole('img', { name: /^Recruit, level 3\. Faint ember aura\. Wearing Ash Mantle, Cinder Mask, Coal Veil\.$/ }).waitFor();
+    assert.equal(await unlocked(), 3);
+    // XP to go = level 5 threshold (2000) minus total XP (workouts plus the 10-session milestone quest).
+    const early = Number((await p.getByText(/XP total/).textContent()).match(/(\d+) XP total/)[1]);
+    assert.ok(early >= 1000 && early < 2000, `early XP ${early}`);
+    await p.locator('.cosmetic.locked[data-tier="4"]', { hasText: `unlocks at level 5 · ${2000 - early} XP to go` }).waitFor();
+    assert.equal(await p.locator('.effort-row[data-group="chest"]').getAttribute('data-stage'), '2'); // 8 bench/incline sessions × 2 sets = 16 pts → Ember
+    await fits('character early 390');
+    await full('41-character-early-390');
+
+    // Advanced: 250 workouts (25,000 workout XP plus milestone quests) → level 51+, Ascendant, all ten tiers.
+    await importBackup('advanced-v3', fictionalBackup(250, 3));
+    await p.getByRole('img', { name: /^Ascendant, level 5\d\. Radiant gold aura\. Wearing Ash Mantle, .*Star Circlet\.$/ }).waitFor();
+    assert.equal(await unlocked(), 10);
+    assert.equal(await p.locator('svg.avatar').getAttribute('data-tier'), '10');
+    // Hide one unlocked piece; it stays hidden after reload and in a fresh backup export.
+    await p.getByRole('checkbox', { name: 'Show Cinder Mask on avatar' }).uncheck();
+    await p.reload();
+    await p.getByRole('heading', { name: 'Gear' }).waitFor();
+    assert.equal(await p.getByRole('checkbox', { name: 'Show Cinder Mask on avatar' }).isChecked(), false);
+    assert.doesNotMatch(await p.locator('svg.avatar').getAttribute('aria-label'), /Cinder Mask/);
+    assert.match(await p.locator('svg.avatar').getAttribute('aria-label'), /Star Circlet/);
+    assert.ok(Number(await p.locator('.effort-row[data-group="chest"]').getAttribute('data-stage')) >= 4);
+    await p.getByText('How this is calculated').click();
+    await p.getByText('Weight, reps and volume don\'t change points: a set is a set.').waitFor();
+    await fits('character advanced 390');
+    await full('42-character-advanced-390');
+
+    // Light theme at 390 and 320 px.
+    await p.goto(base + '#/settings');
+    await p.getByRole('radio', { name: 'Light' }).click();
+    await p.goto(base + '#/character');
+    await p.getByRole('heading', { name: 'Gear' }).waitFor();
+    await fits('character advanced light 390');
+    await full('43-character-advanced-light-390');
+    await p.setViewportSize({ width: 320, height: 640 });
+    await fits('character advanced light 320');
+    await full('44-character-advanced-light-320');
+    await p.setViewportSize({ width: 390, height: 844 });
+
+    // Reduced motion (app setting): the aura doesn't animate.
+    const anim = () => p.locator('svg.avatar .av-aura').evaluate((el) => getComputedStyle(el).animationName);
+    assert.equal(await anim(), 'aura-pulse');
+    await p.goto(base + '#/settings');
+    await p.getByRole('checkbox', { name: 'Reduce motion' }).check();
+    await p.goto(base + '#/character');
+    await p.getByRole('heading', { name: 'Gear' }).waitFor();
+    assert.equal(await anim(), 'none');
   } finally {
     await ctx.close();
   }

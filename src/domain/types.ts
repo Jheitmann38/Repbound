@@ -1,8 +1,8 @@
 // Core data model for Repbound. See docs/DATA_MODEL.md.
 // Raw records only; derived data (PRs, calibration state, recommendations) is computed by src/domain/coach.
 
-/** v2 (Phase 2) and v3 (Phase 3) add only optional fields, so older data and backups load unchanged. */
-export const SCHEMA_VERSION = 3;
+/** v2 (Phase 2), v3 (Phase 3) and v4 (Phase 3 Part 2B) add only optional fields, so older data and backups load unchanged. */
+export const SCHEMA_VERSION = 4;
 
 export type Unit = 'lb' | 'kg';
 
@@ -49,6 +49,14 @@ export interface Profile {
   checkIns?: CheckIn[];
   /** When the weekly target changed, so past weeks keep the target that applied then (prospective changes). */
   weeklyTargetHistory?: { fromDateKey: string; target: { min: number; max: number } }[];
+  // ---- v4 (Phase 3 Part 2B)
+  /** Avatar cosmetic choices. Absent = every unlocked piece is shown. */
+  avatar?: AvatarPrefs;
+}
+
+/** Cosmetic tiers (1–10) the user chose to hide. Unlocks come from XP and are never stored. */
+export interface AvatarPrefs {
+  hidden: number[];
 }
 
 export interface CheckIn {

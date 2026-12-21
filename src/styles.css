@@ -324,3 +324,41 @@ select.text { appearance: none; background-image: linear-gradient(45deg, transpa
 .skill-node.earned .skill-icon { background: var(--gold); border-color: var(--gold); color: var(--gold-ink); }
 .skill-node.earned .skill-state { color: var(--gold); font-weight: 600; }
 .skill-node.earned::before, .skill-branch:has(.earned) .skill-nodes { border-color: color-mix(in srgb, var(--gold) 45%, var(--line)); }
+
+/* Phase 3 Part 2B: symbolic avatar and muscle-group effort */
+:root { --av-body: #45434c; --av-line: #0c0c0e; --av-eyes: #f0c86e; --g-ash: #7a746c; --g-coal: #2a2930; --g-cinder: #a2442f; --g-steel: #a9b2bd; --g-iron: #69707a; --g-iron-dark: #4d535b; --g-sun: #e7b84a; --g-royal: #6a4790; --g-cut: #45434c; }
+:root[data-theme='light'] { --av-body: #cbbfa9; --av-line: #3b352b; --av-eyes: #8a6214; --g-ash: #8f877b; --g-coal: #3a3840; --g-cinder: #b4472f; --g-steel: #8d98a6; --g-iron: #5f6670; --g-iron-dark: #474d55; --g-sun: #c9961c; --g-royal: #6a4790; --g-cut: #cbbfa9; }
+.avatar { width: 100%; max-width: 220px; height: auto; display: block; margin: 0 auto; overflow: visible; }
+.avatar path, .avatar circle:not(.av-aura), .avatar rect { stroke: var(--av-line); stroke-width: 1.5; stroke-linejoin: round; }
+.avatar .av-body * { fill: var(--av-body); }
+.avatar .av-eyes rect { fill: var(--aura); stroke: none; }
+.avatar .av-ground { fill: var(--line); stroke: none; opacity: .7; }
+.avatar .g-ash { fill: var(--g-ash); } .avatar .g-coal { fill: var(--g-coal); } .avatar .g-cinder { fill: var(--g-cinder); }
+.avatar .g-steel { fill: var(--g-steel); } .avatar .g-iron { fill: var(--g-iron); } .avatar .g-iron-dark { fill: var(--g-iron-dark); }
+.avatar .g-sun { fill: var(--g-sun); } .avatar .g-royal { fill: var(--g-royal); } .avatar .g-gold { fill: var(--gold-2); } .avatar .g-cut { fill: var(--g-cut); }
+.avatar.aura-ember { --aura: #c98a52; } .avatar.aura-amber { --aura: #f0b441; } .avatar.aura-steel { --aura: #7fb2e6; }
+.avatar.aura-forge { --aura: #ff7a3d; } .avatar.aura-violet { --aura: #b48cff; } .avatar.aura-radiant { --aura: #ffe08a; }
+.avatar .av-aura { transform-origin: 100px 118px; animation: aura-pulse 4s ease-in-out infinite; }
+@keyframes aura-pulse { 0%, 100% { opacity: .8; transform: scale(.97); } 50% { opacity: 1; transform: scale(1.02); } }
+:root[data-reduce-motion='true'] .avatar .av-aura { animation: none; }
+.avatar-mini { width: 64px; max-width: 64px; margin: 0; }
+ol.cosmetics, .card .cosmetics { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.cosmetic { display: flex; gap: 10px; align-items: center; padding: 10px 12px; border-radius: 14px; background: var(--bg-2); border: 1px solid var(--line); min-width: 0; }
+.cosmetic .grow { min-width: 0; overflow-wrap: anywhere; }
+.cosmetic.locked { opacity: .78; }
+.cosmetic.locked strong { color: var(--muted); }
+.cosmetic .check { min-height: 44px; margin: 0; flex: 0 0 auto; }
+.tier-badge { flex: 0 0 auto; width: 40px; height: 40px; display: grid; place-items: center; border-radius: 12px; border: 1px solid var(--line); font-weight: 700; font-size: .8rem; color: var(--muted); }
+.cosmetic.unlocked .tier-badge { color: var(--gold-ink); background: var(--gold); border-color: var(--gold); }
+.effort-note { font-weight: 700; margin: 4px 0 8px; }
+.card .effort-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.effort-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 10px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.effort-row:last-child { border-bottom: 0; }
+.effort-row .name { min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
+.effort-row .stage { font-size: .85rem; color: var(--muted); text-align: right; }
+.effort-meter { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; }
+.effort-meter span { height: 8px; border-radius: 4px; background: var(--line); }
+.effort-meter span.lit { background: linear-gradient(90deg, var(--gold), var(--gold-2)); }
+.effort-row small { grid-column: 1 / -1; }
+.calc summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 600; }
+.calc ul { margin: 4px 0 0; padding-left: 18px; }
