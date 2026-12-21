@@ -50,6 +50,7 @@
 - [x] QA 016: update e2e save race fixed (wait for stored target, baseline on A, stored-vs-UI check on B); app reloads go through a reload gate (live save check, workout re-check, held reload with Restart retry; QA 018); Edge channel option
 - [x] `package-lock.json` (`relay-dev`): registry.npmjs.org only, `npm ci` + `npm run check` pass
 - [x] Part 2B (`relay-dev`, awaiting QA): layered SVG avatar with rank aura; 10 reviewed cosmetic tiers with locked states and show/hide choices (schema v4 `profile.avatar`); muscle-group training effort (`effort-1.0.0`) with calculation explained, text equivalents and "Game progress—not measured muscle size."; unit + e2e (tier boundaries, persistence, locked, empty/trained, v3 backups, themes, reduced motion, 320/390 px)
+- [x] Part 2B art integration (relay 025, `relay-dev`, awaiting visual QA): 15 product-supplied SVG layers inlined at build time in the 024 stack (`scripts/avatar-art.mjs` whitelist validation → `src/ui/avatarArt.generated.ts`); crown on-helm/on-head by helm visibility; app keeps aura, shadow and eyes (x89–97, 103–111, y46–49); unit: all 1,024 selections render the expected layers in order; e2e: painted-in-canvas checks, crown without helm, OS + app reduced motion, offline
 - [ ] Progress dashboard: PRs, consistency, optional body weight/BIA estimates with source labels (§9)
 
 ## Phase 4: QA & release candidate

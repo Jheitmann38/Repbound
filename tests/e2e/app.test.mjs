@@ -403,7 +403,7 @@ function fictionalBackup(days, schemaVersion = 3) {
   });
 }
 
-test('avatar and gear: early and advanced characters, tier locks, selection survives reload, older backup, themes, reduced motion, 320/390 px (Part 2B)', async () => {
+test('avatar and gear: early and advanced characters, tier locks, selection survives reload, older backup, themes, reduced motion, 320/390 px, supplied art layers, offline (Part 2B)', async () => {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
   const p = await ctx.newPage();
   p.on('pageerror', (e) => {
@@ -445,6 +445,19 @@ test('avatar and gear: early and advanced characters, tier locks, selection surv
   };
   // Close phone preview of the avatar card (QA 022).
   const hero = (name) => p.locator('.character-card').screenshot({ path: `${OUT}${name}.png`, style: '.tabbar { visibility: hidden !important; }' });
+  // Supplied artwork (relay 025): DOM layer order and each art layer actually painted (non-empty box).
+  const STACK = ['wings-back', 'circlet-back', 'mantle-back', 'hood-back', 'body', 'boots', 'mantle-collar', 'shoulders', 'emblem', 'gauntlets', 'eyes', 'mask', 'hood', 'helm', 'circlet'];
+  const layers = () => p.locator('svg.avatar [data-layer]').evaluateAll((els) => els.map((e) => e.getAttribute('data-layer')));
+  const painted = () =>
+    p.locator('svg.avatar [data-layer]').evaluateAll((els) =>
+      els.map((e) => { const b = e.getBBox(); return { layer: e.getAttribute('data-layer'), part: e.getAttribute('data-part'), w: b.width, h: b.height, x: b.x, y: b.y, kids: e.childElementCount }; }),
+    );
+  const checkPainted = async (label) => {
+    for (const l of await painted()) {
+      assert.ok(l.kids > 0 && l.w > 0 && l.h > 0, `${label}: ${l.layer} not painted`);
+      assert.ok(l.x >= 0 && l.x + l.w <= 200 && l.y >= 0 && l.y + l.h <= 240, `${label}: ${l.layer} outside the canvas ${JSON.stringify(l)}`);
+    }
+  };
   const importBackup = async (name, text) => {
     writeFileSync(`${OUT}${name}.json`, text);
     await p.goto(base + '#/settings');
@@ -515,6 +528,22 @@ test('avatar and gear: early and advanced characters, tier locks, selection surv
     assert.equal(await unlocked(), 10);
     assert.equal(await p.locator('svg.avatar').getAttribute('data-tier'), '10');
     await hero('48-avatar-level-51');
+    // All ten pieces: full 024 stack in order, crown on the helm, every layer painted within the canvas.
+    assert.deepEqual(await layers(), STACK);
+    assert.equal(await p.locator('svg.avatar [data-layer="circlet"]').getAttribute('data-part'), 't10-star-circlet-on-helm');
+    await checkPainted('level 51 all gear');
+    const eyes = await p.locator('svg.avatar .av-eyes rect').evaluateAll((els) => els.map((e) => { const b = e.getBBox(); return [b.x, b.y, b.x + b.width, b.y + b.height]; }));
+    assert.deepEqual(eyes, [[89, 46, 97, 49], [103, 46, 111, 49]]);
+    // Crown without the helm: the on-head variant, and the helm layer leaves the drawing.
+    await p.getByRole('checkbox', { name: 'Show Sunburst Helm on avatar' }).uncheck();
+    await p.locator('svg.avatar [data-layer="helm"]').waitFor({ state: 'detached' });
+    assert.equal(await p.locator('svg.avatar [data-layer="circlet"]').getAttribute('data-part'), 't10-star-circlet-on-head');
+    assert.deepEqual(await layers(), STACK.filter((l) => l !== 'helm'));
+    await checkPainted('crown without helm');
+    await hero('51-avatar-level-51-crown-no-helm');
+    await p.getByRole('checkbox', { name: 'Show Sunburst Helm on avatar' }).check();
+    await p.locator('svg.avatar [data-layer="helm"]').waitFor();
+    await waitStored([]);
     // Hide one unlocked piece; it stays hidden after reload and in a fresh backup export.
     await p.getByRole('checkbox', { name: 'Show Cinder Mask on avatar' }).uncheck();
     await waitStored([2]);
@@ -543,10 +572,12 @@ test('avatar and gear: early and advanced characters, tier locks, selection surv
     await p.getByRole('heading', { name: 'Gear' }).waitFor();
     await fits('character advanced light 390');
     await full('43-character-advanced-light-390');
+    await hero('52-avatar-light-390');
     await p.setViewportSize({ width: 320, height: 640 });
     await fits('character advanced light 320');
     await full('44-character-advanced-light-320');
     await hero('50-avatar-light-320');
+    await checkPainted('light 320');
     await p.setViewportSize({ width: 390, height: 844 });
 
     // Reduced motion (app setting): the aura doesn't animate.
@@ -557,6 +588,25 @@ test('avatar and gear: early and advanced characters, tier locks, selection surv
     await p.goto(base + '#/character');
     await p.getByRole('heading', { name: 'Gear' }).waitFor();
     assert.equal(await anim(), 'none');
+    // OS-level reduced motion as well (app setting back off).
+    await p.goto(base + '#/settings');
+    await p.getByRole('checkbox', { name: 'Reduce motion' }).uncheck();
+    await p.emulateMedia({ reducedMotion: 'reduce' });
+    await p.goto(base + '#/character');
+    await p.getByRole('heading', { name: 'Gear' }).waitFor();
+    assert.equal(await anim(), 'none');
+    await p.emulateMedia({ reducedMotion: 'no-preference' });
+
+    // Offline: the art is inlined in the bundle, so the full avatar renders from the service-worker cache.
+    await p.evaluate(() => navigator.serviceWorker.ready);
+    await p.reload();
+    assert.ok(await p.evaluate(() => !!navigator.serviceWorker.controller), 'page controlled by service worker');
+    await ctx.setOffline(true);
+    await p.reload();
+    await p.getByRole('heading', { name: 'Gear' }).waitFor();
+    assert.deepEqual(await layers(), STACK.filter((l) => l !== 'mask'), 'offline: everything except the hidden Cinder Mask');
+    await checkPainted('offline');
+    await ctx.setOffline(false);
   } finally {
     await ctx.close();
   }

@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { cpSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { loadArt, renderModule } from './avatar-art.mjs';
 
 // fileURLToPath, not URL.pathname: on Windows .pathname gives "/C:/...".
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -12,6 +13,9 @@ const root = fileURLToPath(new URL('..', import.meta.url));
 const out = process.env.REPBOUND_OUT || join(root, 'dist');
 const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
 const version = process.env.REPBOUND_VERSION || pkg.version;
+
+// Inline the avatar artwork (validated SVG layers → src/ui/avatarArt.generated.ts) before bundling.
+writeFileSync(join(root, 'src/ui/avatarArt.generated.ts'), renderModule(loadArt()));
 
 rmSync(out, { recursive: true, force: true });
 mkdirSync(join(out, 'assets'), { recursive: true });
