@@ -16,7 +16,7 @@
 // version.json is fetched by the service worker on request (CSP connect-src 'self').
 
 import { APP_VERSION } from './version.ts';
-import { waitForWrites, writesInFlight } from './data/writes.ts';
+import { onUnsavedChange, requestUnsavedAttention, unsavedCount, waitForWrites, writesInFlight } from './data/writes.ts';
 import { createReloadGate, type ReloadOutcome } from './reloadGate.ts';
 
 export type CheckResult = 'up-to-date' | 'update-ready' | 'server-newer' | 'offline' | 'timeout' | 'error' | 'unsupported';
@@ -118,6 +118,14 @@ export function clearUpdateMessage() {
 let guard: () => boolean = () => false;
 export function setUpdateGuard(fn: () => boolean) {
   guard = fn;
+}
+/** A change that couldn't be stored lives only in memory, so nothing may reload or replace the app (relay 047). */
+const UNSAVED_UPDATE: UpdateMessage = { kind: 'error', text: "Your last change isn't saved on this device yet, so the update didn't start. Tap Try again on the warning, then update." };
+function refuseIfUnsaved(): boolean {
+  if (unsavedCount() === 0) return false;
+  setState({ busy: undefined, message: UNSAVED_UPDATE });
+  requestUnsavedAttention();
+  return true;
 }
 const BLOCKED: UpdateMessage = { kind: 'info', text: 'A workout is in progress. Finish or end it first; the update will wait.' };
 
@@ -300,6 +308,7 @@ export async function applyUpdate(): Promise<boolean> {
     setState({ message: BLOCKED });
     return false;
   }
+  if (refuseIfUnsaved()) return false; // checked before the new version is activated
   const w = reg?.waiting;
   if (!w) {
     setState({ message: { kind: 'info', text: 'No update is waiting. Check for updates first.' } });
@@ -320,7 +329,9 @@ export async function applyUpdate(): Promise<boolean> {
     setState({ busy: undefined, message: { kind: 'error', text: "The update didn't start. Close the app completely and reopen it, then try again." } });
     return false;
   }
-  return (await reloadOnce(true)) === 'reloaded';
+  const outcome = await reloadOnce(true);
+  if (outcome !== 'reloaded') applying = false; // held (unsaved change, workout): a later controller change is followed again
+  return outcome === 'reloaded';
 }
 
 /**
@@ -334,7 +345,9 @@ export async function forceUpdate(): Promise<boolean> {
     setState({ message: BLOCKED });
     return false;
   }
+  if (refuseIfUnsaved()) return false;
   const r = await checkForUpdates();
+  if (refuseIfUnsaved()) return false; // a save can fail while checking; checked again before anything is removed
   if (r === 'update-ready') return applyUpdate();
   if (r === 'server-newer' && reg && state.server) {
     const pending: Pending = { fromVersion: APP_VERSION, ...(state.installed.build ? { fromBuild: state.installed.build } : {}), at: Date.now(), mode: 'repair' };
@@ -353,12 +366,15 @@ export async function forceUpdate(): Promise<boolean> {
 }
 
 const SAVING: UpdateMessage = { kind: 'info', text: "Still saving your last change, so the app didn't restart yet. Nothing was lost. Tap Restart in a moment to finish." };
+const UNSAVED_HOLD: UpdateMessage = { kind: 'info', text: "Your last change isn't saved on this device yet, so the app didn't restart. Keep the app open, tap Try again on the warning, then Restart." };
+const SAVED_NOW: UpdateMessage = { kind: 'info', text: 'Your change is saved now. Tap Restart to finish.' };
 const WORKOUT_HOLD: UpdateMessage = { kind: 'info', text: 'A workout started, so the restart is on hold. It finishes after you finish or end the workout.' };
 
 /** One gate per page: waits for saves in flight, re-checks the workout guard and live saves, then reloads at most once. */
 const gate = createReloadGate({
   waitForWrites,
   writesInFlight,
+  unsaved: unsavedCount,
   guard: () => guard(),
   reload: () => {
     // Only now are the loop-guard flags consumed: a held-back reload can be retried.
@@ -371,7 +387,16 @@ const gate = createReloadGate({
 function held(outcome: ReloadOutcome) {
   if (outcome === 'saving') setState({ busy: undefined, restartPending: true, message: SAVING });
   if (outcome === 'workout') setState({ busy: undefined, restartPending: true, message: WORKOUT_HOLD });
+  if (outcome === 'unsaved') {
+    setState({ busy: undefined, restartPending: true, message: UNSAVED_HOLD });
+    requestUnsavedAttention();
+  }
 }
+
+// When a retry stores everything, say so, but never reload by itself: the person taps Restart (relay 047).
+onUnsavedChange((count) => {
+  if (count === 0 && (state.message === UNSAVED_HOLD || state.message === UNSAVED_UPDATE)) setState({ message: state.restartPending ? SAVED_NOW : undefined });
+});
 
 /** Plain reload (same version), also used to finish a held-back update. Refuses during a workout. */
 export async function restartApp(): Promise<boolean> {

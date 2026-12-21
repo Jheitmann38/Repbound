@@ -31,4 +31,4 @@ Record each step as ✅ / ❌ / ⚠ with a short note (and a screenshot if somet
 
 **Report back:** iPhone model, iOS version, the version/build from step 1, and the ✅/❌/⚠ list. Keep your real backup files (steps 0 and 7) until the next release. The fictional backup from step 8 can be deleted.
 
-Known limitations to expect (not failures): no sound or alert when a rest ends while the phone is locked; iOS decides whether storage is persistent; data lives only on this phone.
+Known limitations to expect (not failures): if the app shows "Not saved", that change is lost if you close the app before **Try again** works; no sound or alert when a rest ends while the phone is locked; iOS decides whether storage is persistent; data lives only on this phone.

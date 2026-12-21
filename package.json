@@ -9,7 +9,7 @@
     "build": "node scripts/build.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "node --import tsx --test tests/unit/*.test.ts",
-    "test:e2e": "node --test --test-concurrency=1 tests/e2e/app.test.mjs tests/e2e/hardening.test.mjs tests/e2e/update.test.mjs",
+    "test:e2e": "node --test --test-concurrency=1 tests/e2e/app.test.mjs tests/e2e/hardening.test.mjs tests/e2e/update.test.mjs tests/e2e/update-unsaved.test.mjs",
     "audit:privacy": "node scripts/audit.mjs",
     "check": "npm run typecheck && npm test && npm run build && npm run audit:privacy && npm run test:e2e",
     "serve": "node scripts/serve.mjs"

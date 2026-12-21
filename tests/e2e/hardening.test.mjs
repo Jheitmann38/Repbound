@@ -50,14 +50,15 @@ const stored = (page) =>
  * Makes the page's IndexedDB writes fail. 'throw': the call throws at once. 'quota' / 'generic': the browser accepts
  * the write, then the whole transaction aborts with that error, as a full disk does.
  */
-const failWrites = (page, mode, after = 0) =>
-  page.evaluate(([mode, after]) => {
+const failWrites = (page, mode, after = 0, only) =>
+  page.evaluate(([mode, after, only]) => {
     const P = IDBObjectStore.prototype;
     window.__put ??= P.put;
     window.__delete ??= P.delete;
     window.__clear ??= P.clear;
     let n = 0;
     const wrap = (orig) => function (...a) {
+      if (only && this.name !== only) return orig.apply(this, a); // fail one object store only
       if (n++ < after) return orig.apply(this, a);
       const err = mode === 'quota' ? new DOMException('The quota has been exceeded.', 'QuotaExceededError') : new DOMException('Injected failure', 'UnknownError');
       if (mode === 'throw') throw err;
@@ -69,7 +70,7 @@ const failWrites = (page, mode, after = 0) =>
     };
     P.put = wrap(window.__put);
     P.delete = wrap(window.__delete);
-  }, [mode, after]);
+  }, [mode, after, only]);
 const restoreWrites = (page) => page.evaluate(() => { IDBObjectStore.prototype.put = window.__put; IDBObjectStore.prototype.delete = window.__delete; });
 const tab = (page, name) => page.getByRole('navigation').getByRole('link', { name: new RegExp(`^${name}`) }).click(); // "Train workout in progress" during a workout
 const importFile = async (page, json) => {
@@ -356,5 +357,106 @@ test('runtime CSP blocks external images and frames, separately from the static 
   });
   assert.deepEqual(blocked, ['frame-src example.com', 'img-src example.com', 'img-src example.org']);
   assert.deepEqual(external, [], 'nothing was requested');
+  await context.close();
+});
+
+// ---------------------------------------------------------------- relay 047: no restart or update discards an unsaved change
+
+/** Counts real page loads after this point. */
+const countLoads = (page) => {
+  const n = { loads: 0 };
+  page.on('load', () => n.loads++);
+  return n;
+};
+const devMenu = async (page) => {
+  await page.evaluate(() => (location.hash = '#/settings/developer'));
+  await page.getByRole('heading', { name: 'Developer' }).waitFor();
+};
+const unitStored = async (page) => (await stored(page)).meta.find((m) => m.id === 'settings').unit;
+
+test('047: failed save, warning hidden: restart and force update refuse; retry; no automatic reload; then exactly one restart', async () => {
+  const { context, page, errors } = await freshApp();
+  const n = countLoads(page);
+  await tab(page, 'Settings');
+  await failWrites(page, 'quota');
+  await page.getByRole('radio', { name: 'kg', exact: true }).click();
+  const warning = page.getByRole('alert').filter({ hasText: 'Not saved' });
+  await warning.waitFor();
+  await warning.getByRole('button', { name: 'Hide' }).click();
+  await warning.waitFor({ state: 'detached' });
+  assert.equal(await unitStored(page), 'lb', 'storage still has the previous value');
+
+  await devMenu(page);
+  await page.getByRole('button', { name: 'Restart app' }).click();
+  await page.getByText("Your last change isn't saved on this device yet, so the app didn't restart.").waitFor();
+  await warning.waitFor(); // shown again, with Try again, although it was hidden
+  await page.getByRole('button', { name: 'Force update and restart' }).click();
+  await page.getByText("Your last change isn't saved on this device yet, so the update didn't start.").waitFor();
+  await page.waitForTimeout(2500);
+  assert.equal(n.loads, 0, 'no reload while the change is unsaved');
+  assert.equal(await page.getByText('Saved. Your last change').count(), 0, 'no false success');
+
+  // Export still works while the change is unsaved, and includes it.
+  await tab(page, 'Settings');
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Export backup' }).click()]);
+  const { readFileSync } = await import('node:fs');
+  assert.equal(JSON.parse(readFileSync(await dl.path(), 'utf8')).data.settings.unit, 'kg');
+
+  await restoreWrites(page);
+  await warning.getByRole('button', { name: 'Try again' }).click();
+  await page.getByRole('status').filter({ hasText: 'Saved. Your last change is stored on this device.' }).waitFor();
+  assert.equal(await unitStored(page), 'kg');
+  await page.waitForTimeout(2500);
+  assert.equal(n.loads, 0, 'a successful retry never reloads by itself');
+
+  await devMenu(page);
+  await page.getByText('Your change is saved now. Tap Restart to finish.').waitFor();
+  await Promise.all([page.waitForEvent('load'), page.getByRole('button', { name: 'Restart app' }).click()]);
+  await page.waitForTimeout(1500);
+  assert.equal(n.loads, 1, 'exactly one reload');
+  await tab(page, 'Settings');
+  assert.ok(await page.getByRole('radio', { name: 'kg', exact: true }).isChecked(), 'the retried change survived the restart');
+  assert.equal(await unitStored(page), 'kg');
+  await tab(page, 'Progress');
+  await page.getByRole('link', { name: /Original workout/ }).waitFor();
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('047: A and B fail, only B is stored on retry: A still blocks restart; B kept, A not lost', async () => {
+  const { context, page, errors } = await freshApp([workout('old', 'Original workout'), workout('other', 'Second workout')]);
+  const n = countLoads(page);
+  await failWrites(page, 'generic');
+  await tab(page, 'Settings');
+  await page.getByRole('radio', { name: 'kg', exact: true }).click(); // A: settings
+  const warning = page.getByRole('alert').filter({ hasText: 'Not saved' });
+  await warning.waitFor();
+  await tab(page, 'Progress');
+  await page.getByRole('link', { name: /Second workout/ }).click();
+  await page.getByRole('button', { name: 'Delete this workout' }).click();
+  await page.getByRole('dialog', { name: 'Delete this workout?' }).getByRole('button', { name: 'Delete' }).click(); // B: a workout
+  await restoreWrites(page);
+  await failWrites(page, 'generic', 0, 'meta'); // settings keep failing; workouts can be stored
+  await warning.getByRole('button', { name: 'Try again' }).click();
+  await page.waitForFunction(async () => {
+    const db = await new Promise((r) => { const q = indexedDB.open('repbound'); q.onsuccess = () => r(q.result); });
+    const ids = await new Promise((r) => { const q = db.transaction('sessions').objectStore('sessions').getAllKeys(); q.onsuccess = () => r(q.result); });
+    db.close();
+    return !ids.includes('other');
+  });
+  await warning.waitFor(); // A still unsaved
+  assert.equal(await unitStored(page), 'lb');
+  await devMenu(page);
+  await page.getByRole('button', { name: 'Restart app' }).click();
+  await page.getByText("so the app didn't restart").waitFor();
+  await page.waitForTimeout(2500);
+  assert.equal(n.loads, 0, 'A still blocks');
+  await restoreWrites(page);
+  await warning.getByRole('button', { name: 'Try again' }).click();
+  await page.getByRole('status').filter({ hasText: 'Saved. Your last change' }).waitFor();
+  assert.equal(await unitStored(page), 'kg', 'A stored once the retry worked');
+  assert.deepEqual((await stored(page)).sessions.map((x) => x.id), ['old'], 'B stays deleted, nothing came back');
+  assert.equal(n.loads, 0);
+  assert.deepEqual(errors, []);
   await context.close();
 });

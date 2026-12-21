@@ -4,7 +4,7 @@ App: https://jheitmann38.github.io/Repbound/ · Everything you enter stays on yo
 
 ## Unreleased (`relay-dev`, not live)
 - **Safer restore.** A damaged or incomplete backup file is refused before anything changes, with the reason shown.
-- **Failed saves can be retried.** If your phone can't store a change (for example, storage is full), the app says so and offers **Try again**. Keep the app open until it's saved.
+- **Failed saves can be retried.** If your phone can't store a change (for example, storage is full), the app says so and offers **Try again**. Keep the app open until it's saved. Updates and restarts wait until it is; closing the app before then loses that one change.
 - **Restore is all or nothing.** If a restore fails part-way, your existing data stays exactly as it was. Movements from another version of the app are kept and shown by their ID.
 - **Easier with a keyboard or screen reader.** Focus stays inside open sheets and returns to where you were. The end of a rest is announced once.
 - **Only real work counts.** A set needs at least 1 rep or 1 second to be logged. A workout you stop and don't save ("abandoned") no longer changes your next weights. Old workouts with 0-rep sets keep their history but those sets don't count.

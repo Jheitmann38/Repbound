@@ -68,7 +68,7 @@
 - [x] F-06 follow-up (relay 041): nearest listed weight within 1.5%, ties to the lighter, order-independent; coach-1.2.1; accepted (relay 044, 045)
 - [x] Backup hardening from Grok 040 (relay 045, `003fb30`): validate `restTimer` shape (a malformed `endsAt` would show "NaN:NaN"), session timestamps/timezone/title, unknown exercise IDs, set side/convention, equipment kind/band label, huge or fractional reps
 - [x] Review blind spots (relay 045): failed-save tests with retry, privacy audit `<img>`/`<iframe>`/`srcSet` scan, dialog focus and announcements (`152e290`); 52/104-week benchmark (`scripts/benchmark.mjs`)
-- [ ] Consider: block an app-update restart while a failed save is waiting for a retry (`QA-AUDIT.md` § relay 045, outstanding risks)
+- [x] Restarts and updates never discard a failed save (relay 047, Q19): live unsaved-record check before and after waiting, on every app-initiated reload and update; regression tests
 - [ ] Owner: rest of the iPhone script (Q19 update to alpha.4, Q21 VoiceOver/Larger Text/safe areas, Q24 install/offline/reopen)
 - [ ] Release candidate build and owner approval to publish
 

@@ -1,4 +1,4 @@
-import { trackWrite } from './writes.ts';
+import { clearUnsaved, markSaved, markUnsaved, onUnsavedAttention, trackWrite, unsavedCount, unsavedKeys } from './writes.ts';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { AppData, EquipmentProfile, Measurement, Profile, Session, Settings } from '../domain/types.ts';
 import * as db from './db.ts';
@@ -67,20 +67,29 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   // Writes run strictly in order so a later edit can never be overwritten by an earlier one.
   const queue = useRef<Promise<unknown>>(Promise.resolve());
 
-  // Records whose latest save failed. Memory still has the change; storage has the previous version.
-  const unsaved = useRef(new Set<SaveKey>());
+  // Records whose latest save failed live in writes.ts, so the reload gate sees them too (relay 047).
+  const lastErrorText = useRef('');
+  // Hiding the warning never forgets the failure: a held restart or update shows it again.
+  useEffect(
+    () =>
+      onUnsavedAttention(() => {
+        if (unsavedCount() > 0) setSaveError((prev) => ({ text: lastErrorText.current, seq: (prev?.seq ?? 0) + 1 }));
+      }),
+    [],
+  );
 
   const enqueue = useCallback((fn: () => Promise<void>, key?: SaveKey) => {
     const p = queue.current.then(fn).then(
       () => {
         // A later save of the same record includes the earlier change, so nothing is left to retry.
-        if (key && unsaved.current.delete(key) && unsaved.current.size === 0) setSaveError(null);
+        if (key && markSaved(key) && unsavedCount() === 0) setSaveError(null);
       },
       (e: unknown) => {
         if (key) {
-          unsaved.current.add(key);
+          markUnsaved(key); // before this save settles, so the reload gate never sees it as done and clean
+          lastErrorText.current = saveErrorText(e);
           setSavedNotice(false);
-          setSaveError((prev) => ({ text: saveErrorText(e), seq: (prev?.seq ?? 0) + 1 }));
+          setSaveError((prev) => ({ text: lastErrorText.current, seq: (prev?.seq ?? 0) + 1 }));
         }
         throw e;
       },
@@ -124,7 +133,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   /** Everything stored was just replaced or removed, so earlier failed saves no longer apply. */
   const settled = () => {
-    unsaved.current.clear();
+    clearUnsaved();
     setSaveError(null);
   };
   const set = (next: AppData) => {
@@ -141,8 +150,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       clearSaveError: () => setSaveError(null),
       savedNotice,
       retrySaves: async () => {
-        const results = await Promise.allSettled([...unsaved.current].map(sync));
-        const ok = results.every((r) => r.status === 'fulfilled');
+        const results = await Promise.allSettled((unsavedKeys() as SaveKey[]).map(sync));
+        const ok = results.every((r) => r.status === 'fulfilled') && unsavedCount() === 0;
         if (ok) {
           setSaveError(null);
           setSavedNotice(true);
