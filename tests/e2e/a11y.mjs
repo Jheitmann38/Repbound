@@ -81,7 +81,7 @@ export function pageProbe() {
 
   const targets = [];
   const small44 = [];
-  for (const el of document.querySelectorAll('button, a[href], input:not([type=hidden]), select, textarea, [role=button], [role=radio], [role=tab], [role=switch], [role=checkbox]')) {
+  for (const el of document.querySelectorAll('button, a[href], summary, input:not([type=hidden]), select, textarea, [role=button], [role=radio], [role=tab], [role=switch], [role=checkbox]')) {
     if (!visible(el) || el.disabled) continue;
     // A control inside a label is sized by its label (e.g. visually hidden radio in a segmented control).
     const box = (el.closest('label') ?? el).getBoundingClientRect();

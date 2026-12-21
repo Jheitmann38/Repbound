@@ -271,11 +271,43 @@ export function EffortRow({ session, inst, set, save, unit }: { session: Session
           <Icon name="flag" size={20} />
         </button>
       </div>
-      {!set.incomplete && !set.pain && (
-        <button className={`chip ${set.form === 'clean' ? 'on' : ''}`} aria-pressed={set.form === 'clean'} onClick={() => upd({ form: set.form === 'clean' ? undefined : 'clean' })}>
-          Form felt clean
-        </button>
-      )}
+      <FormReport session={session} inst={inst} save={save} />
+    </div>
+  );
+}
+
+type FormChoice = 'clean' | 'breakdown' | 'none';
+const FORM_OPTIONS: { id: FormChoice; label: string }[] = [
+  { id: 'clean', label: 'Clean' },
+  { id: 'breakdown', label: 'Broke down' },
+  { id: 'none', label: 'Not reported' },
+];
+
+/**
+ * Movement-level form report (v6), shown with the last working set in guided and list mode (same component).
+ * Optional. Scoped to every working set of this movement in this workout, both sides. Clean is needed before
+ * the coach suggests a heavier weight; "Broke down" holds it (twice in a row steps back).
+ */
+function FormReport({ session, inst, save }: { session: Session; inst: ExerciseInstance; save: (s: Session) => void }) {
+  const working = inst.sets.filter((x) => x.type === 'working' && x.completed);
+  const ticked = working.filter((x) => x.form === 'clean').length;
+  return (
+    <div className="form-report">
+      <span className="label-sm">Form on every working set of this movement</span>
+      <Segmented<FormChoice>
+        label="Form on every working set of this movement"
+        options={FORM_OPTIONS}
+        value={inst.form ?? 'none'}
+        onChange={(v) => save(S.setMovementForm(session, inst.id, v === 'none' ? undefined : v))}
+      />
+      <p className="hint">
+        {inst.form === 'breakdown'
+          ? 'Noted. Next time keeps the same setup. These sets won\'t count as records.'
+          : inst.form === 'clean'
+            ? 'Clean on every set lets the coach suggest the next weight when you also had reps to spare.'
+            : 'Optional. The coach only suggests a heavier weight after you mark Clean.'}
+        {!inst.form && ticked > 0 ? ` Marked clean earlier on ${ticked} of ${working.length} set${working.length === 1 ? '' : 's'}.` : ''}
+      </p>
     </div>
   );
 }

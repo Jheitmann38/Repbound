@@ -17,9 +17,9 @@ const kit = (weights: number[], extra: EquipmentProfile['items'] = []): Equipmen
   items: [{ id: 'fx', kind: 'dumbbell_fixed', unit: 'lb', weights }, { id: 'b', kind: 'bench', adjustable: true, inclineAvailable: true }, ...extra],
 });
 
-interface SetSpec { reps?: number; seconds?: number; load?: number; unit?: 'lb' | 'kg'; rir?: SetRecord['rir']; side?: 'left' | 'right'; type?: SetRecord['type']; incomplete?: boolean; band?: string }
+interface SetSpec { reps?: number; seconds?: number; load?: number; unit?: 'lb' | 'kg'; rir?: SetRecord['rir']; side?: 'left' | 'right'; type?: SetRecord['type']; incomplete?: boolean; band?: string; clean?: boolean }
 let n = 0;
-function done(day: string, exerciseId: string, sets: SetSpec[], opts: { targetSets?: number; min?: number; max?: number; seconds?: number; readiness?: Readiness; status?: Session['status']; painStopped?: boolean; note?: string; template?: 'A' | 'B' } = {}): Session {
+function done(day: string, exerciseId: string, sets: SetSpec[], opts: { targetSets?: number; min?: number; max?: number; seconds?: number; readiness?: Readiness; status?: Session['status']; painStopped?: boolean; note?: string; template?: 'A' | 'B'; form?: 'clean' | 'breakdown' } = {}): Session {
   const def = getExercise(exerciseId)!;
   n++;
   const working = sets.filter((s) => (s.type ?? 'working') === 'working');
@@ -33,12 +33,13 @@ function done(day: string, exerciseId: string, sets: SetSpec[], opts: { targetSe
       id: `i${n}`, exerciseId, targetSets: opts.targetSets ?? perSide, restSec: def.restSec,
       ...(def.metric === 'reps' ? { targetRepsMin: opts.min ?? def.defaultReps![0], targetRepsMax: opts.max ?? def.defaultReps![1] } : { targetSeconds: opts.seconds ?? def.defaultSeconds }),
       ...(opts.painStopped ? { painStopped: true } : {}),
+      ...(opts.form ? { form: opts.form } : {}),
       ...(opts.note ? { note: opts.note } : {}),
       sets: sets.map((s, k) => ({
         id: `x${n}-${k}`, type: s.type ?? 'working', convention: def.convention, completed: true, completedAt: `${day}T12:30:00Z`,
         ...(s.load !== undefined ? { load: { value: s.load, unit: s.unit ?? 'lb' } } : {}),
         ...(s.reps !== undefined ? { reps: s.reps } : {}), ...(s.seconds !== undefined ? { seconds: s.seconds } : {}),
-        ...(s.rir ? { rir: s.rir } : {}), ...(s.side ? { side: s.side } : {}), ...(s.incomplete ? { incomplete: true } : {}), ...(s.band ? { bandLabel: s.band } : {}),
+        ...(s.rir ? { rir: s.rir } : {}), ...(s.side ? { side: s.side } : {}), ...(s.incomplete ? { incomplete: true } : {}), ...(s.band ? { bandLabel: s.band } : {}), ...(s.clean ? { form: 'clean' as const } : {}),
       })),
     }],
   };
@@ -98,7 +99,7 @@ test('calibration: practice feedback (easy → next known if small step; very ha
 // ---------------------------------------------------------------- Q02–Q04 double progression
 
 test('Q02: 15 lb × 12/12/12 with reserve, next known 16 → 16 lb per dumbbell, back to low end', () => {
-  const r = recommend(CURL, ctx([done('2026-03-01', 'db_curl', curl(15, [12, 12, 12]), { min: 8, max: 12 })], kit([15, 16, 20])));
+  const r = recommend(CURL, ctx([done('2026-03-01', 'db_curl', curl(15, [12, 12, 12]), { min: 8, max: 12, form: 'clean' })], kit([15, 16, 20])));
   assert.equal(r.action, 'increase_load');
   assert.deepEqual(r.load, { value: 16, unit: 'lb' });
   assert.equal(r.repsMin, 8);
@@ -108,7 +109,7 @@ test('Q02: 15 lb × 12/12/12 with reserve, next known 16 → 16 lb per dumbbell,
 });
 
 test('Q03: next known load 20 is a large jump → hold 15, build reps, 20 offered as an option', () => {
-  const r = recommend(CURL, ctx([done('2026-03-01', 'db_curl', curl(15, [12, 12, 12]))], kit([15, 20])));
+  const r = recommend(CURL, ctx([done('2026-03-01', 'db_curl', curl(15, [12, 12, 12]), { form: 'clean' })], kit([15, 20])));
   assert.equal(r.action, 'add_reps');
   assert.deepEqual(r.load, { value: 15, unit: 'lb' });
   assert.deepEqual(r.optionalLoad, { value: 20, unit: 'lb' });
@@ -295,7 +296,7 @@ test('Q11: hammer curl history does not feed curl progression or PRs', () => {
 
 test('Q12: 25 elevated push-ups at an unknown angle → setup kept, no max or automatic harder variant', () => {
   const pu = getExercise('elevated_pushup')!;
-  const s = [done('2026-03-01', 'elevated_pushup', [{ reps: 25 }, { reps: 25, rir: '2-3' }], { note: 'Kitchen counter' })];
+  const s = [done('2026-03-01', 'elevated_pushup', [{ reps: 25 }, { reps: 25, rir: '2-3' }], { note: 'Kitchen counter', form: 'clean' })];
   const r = recommend(pu, ctx(s, undefined));
   assert.equal(r.load, undefined);
   assert.equal(r.exerciseId, 'elevated_pushup');
@@ -325,7 +326,7 @@ test('Q13: unilateral sides stay separate; progression follows the weaker side',
 
 test('bands and timed holds: no invented band force; time progresses in small steps', () => {
   const band = getExercise('band_row')!;
-  const r = recommend(band, ctx([done('2026-03-01', 'band_row', [{ reps: 15, band: 'Red' }, { reps: 15, band: 'Red', rir: '4+' }])], undefined));
+  const r = recommend(band, ctx([done('2026-03-01', 'band_row', [{ reps: 15, band: 'Red' }, { reps: 15, band: 'Red', rir: '4+' }], { form: 'clean' })], undefined));
   assert.equal(r.load, undefined);
   assert.equal(r.bandLabel, 'Red');
   assert.ok(r.reasons.includes('BAND_NEXT_READY'));
@@ -381,7 +382,7 @@ test('swap keeps logged work and inserts the substitute', () => {
 // ---------------------------------------------------------------- Q20 units
 
 test('Q20: lb history with kg display → recommendation keeps canonical lb loads; guardrail works in kg', () => {
-  const r = recommend(CURL, { ...ctx([done('2026-03-01', 'db_curl', curl(15, [12, 12]))], kit([15, 16])), unit: 'kg' });
+  const r = recommend(CURL, { ...ctx([done('2026-03-01', 'db_curl', curl(15, [12, 12]), { form: 'clean' })], kit([15, 16])), unit: 'kg' });
   assert.deepEqual(r.load, { value: 16, unit: 'lb' });
   assert.ok(isLargeJump(10, 12.5, 'kg'));
   assert.ok(!isLargeJump(20, 22, 'kg'));

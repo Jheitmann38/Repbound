@@ -1,8 +1,8 @@
 // Core data model for Repbound. See docs/DATA_MODEL.md.
 // Raw records only; derived data (PRs, calibration state, recommendations) is computed by src/domain/coach.
 
-/** v2 (Phase 2), v3 (Phase 3), v4 (Phase 3 Part 2B) and v5 (Progress dashboard) are additive, so older data and backups load unchanged. */
-export const SCHEMA_VERSION = 5;
+/** v2 (Phase 2), v3 (Phase 3), v4 (Phase 3 Part 2B), v5 (Progress dashboard) and v6 (movement form report) are additive, so older data and backups load unchanged. */
+export const SCHEMA_VERSION = 6;
 
 export type Unit = 'lb' | 'kg';
 
@@ -148,6 +148,11 @@ export interface ExerciseInstance {
   note?: string;
   /** Set when the user reports pain on this movement: no more sets are logged for it this session. */
   painStopped?: boolean;
+  /**
+   * v6: the user's own form report for every working set of this movement in this workout (both sides).
+   * 'breakdown' blocks progression and records; 'clean' is explicit clean evidence. Absent = not reported.
+   */
+  form?: 'clean' | 'breakdown';
   sets: SetRecord[];
   /** Coach recommendation this instance was built from (absent for manually added exercises). */
   coach?: InstanceAdvice;

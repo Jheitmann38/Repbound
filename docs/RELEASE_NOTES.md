@@ -3,6 +3,9 @@
 App: https://jheitmann38.github.io/Repbound/ · Everything you enter stays on your device. There is no account and no server copy, so keep a backup (Settings → Export backup).
 
 ## Unreleased (`relay-dev`, not live)
+- **Form check (optional).** After your last set of a movement you can mark Form: Clean, Broke down or Not reported. The coach only suggests a heavier weight (or a harder setup or band) after you mark Clean and had reps to spare. "Broke down" keeps the same setup next time; twice in a row steps back. Sets where form broke down don't count as records.
+- Bigger touch targets: small buttons and choices are now at least 44 px.
+- Backups from this version can't be imported into 0.3.0-alpha.4 or older.
 - Accessibility: in the light theme, gold text (dates, "To unlock" labels, "Ended early", the recommended ★, names) is darker so it is easier to read (WCAG AA contrast). Dark theme unchanged.
 - Testing only: an automated accessibility check on every tab, and the upgrade check now covers 0.3.0-alpha.3 and 0.3.0-alpha.4 installs.
 

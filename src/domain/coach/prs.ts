@@ -1,9 +1,11 @@
 import type { Session, SetRecord, Side } from '../types.ts';
 import { getExercise } from '../exercises.ts';
 import { toKg } from '../util.ts';
+import { hasBreakdown } from '../form.ts';
 
 // Personal records (spec §9). Computed only from completed, comparable working sets:
-// warm-ups, practice sets, sets the user couldn't finish and movements stopped for pain never count.
+// warm-ups, practice sets, sets the user couldn't finish, movements stopped for pain and movements where the user
+// reported that form broke down (v6) never count.
 // Records stay per exercise ID, per side and per kind; per-side loads are never combined. No 1RM estimates.
 
 export type PrKind = 'max_load' | 'reps_at_load' | 'max_reps' | 'max_seconds';
@@ -27,7 +29,7 @@ const finished = (s: Session) => s.status === 'completed' || s.status === 'parti
 export function qualifyingSets(s: Session): { exerciseId: string; set: SetRecord }[] {
   const out: { exerciseId: string; set: SetRecord }[] = [];
   for (const e of s.exercises) {
-    if (e.painStopped) continue;
+    if (e.painStopped || hasBreakdown(e)) continue;
     for (const x of e.sets) {
       if (!x.completed || x.type !== 'working' || x.incomplete || x.pain) continue;
       out.push({ exerciseId: e.exerciseId, set: x });

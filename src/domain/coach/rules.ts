@@ -2,7 +2,7 @@
 // so history shows exactly which rules produced it. Thresholds are conservative design defaults
 // from the product spec (§6), not medical or universal exercise-science limits.
 
-export const RULES_VERSION = 'coach-1.0.1'; // 1.0.1: weekly target is met at its minimum (note only; prescriptions unchanged)
+export const RULES_VERSION = 'coach-1.1.0'; // 1.1.0: self-reported form gates load increases and holds/reduces on breakdown (relay 034). 1.0.1: weekly target is met at its minimum
 
 export const CONFIG = {
   /** Load-jump guardrail: a step is "large" if it exceeds this fraction of the current load… */
@@ -34,6 +34,8 @@ export type ReasonCode =
   // double progression
   | 'INCREASE_LOAD' | 'ADD_REPS' | 'HOLD_TOP_EFFORT_UNKNOWN' | 'HOLD_NEAR_FAILURE' | 'HOLD_UNFINISHED' | 'REDUCE_BELOW_RANGE'
   | 'LARGE_JUMP' | 'AT_MAX_KNOWN_LOAD' | 'PLATEAU' | 'INCOMPLETE_DATA' | 'MIXED_LOADS' | 'POOR_DAY_NOT_COUNTED'
+  // self-reported form
+  | 'HOLD_FORM_UNCONFIRMED' | 'HOLD_FORM_BREAKDOWN' | 'REDUCE_REPEATED_BREAKDOWN'
   // modalities
   | 'BW_ADD_REPS' | 'BW_VARIANT_READY' | 'BAND_ADD_REPS' | 'BAND_NEXT_READY' | 'TIME_ADD' | 'TIME_HOLD' | 'UNILATERAL_CONSERVATIVE'
   // readiness and schedule
@@ -48,7 +50,10 @@ export const REASON_TEXT: Record<ReasonCode, string> = {
   CALIBRATE_CONTINUE: 'Still calibrating: repeat a comfortable weight with clean reps before progressing.',
   LIGHTEST_KNOWN_LOAD: 'Starting from the lightest weight you listed.',
   LOADS_UNKNOWN: 'Your exact dumbbell settings are unknown, so pick a light weight you can control. Add your real settings in Settings → Equipment.',
-  INCREASE_LOAD: 'You hit the top of the rep range on every set with reps to spare. Next known weight up, back to the low end of the range.',
+  INCREASE_LOAD: 'You hit the top of the rep range on every set with reps to spare and reported clean form. Next known weight up, back to the low end of the range.',
+  HOLD_FORM_UNCONFIRMED: 'Top of the range with reps to spare, but clean form wasn\'t reported for every set. Same weight; after your sets, mark Form → Clean if it was, and the next step can go up.',
+  HOLD_FORM_BREAKDOWN: 'You reported that form broke down last time. Same setup; repeat until every set feels controlled.',
+  REDUCE_REPEATED_BREAKDOWN: 'Form broke down two sessions in a row. Stepping back (lighter weight, shorter hold, or an easier version from How to) so every rep is clean.',
   ADD_REPS: 'Same weight. Aim for 1–2 more clean reps in total than last time.',
   HOLD_TOP_EFFORT_UNKNOWN: 'Top of the range, but effort on the last set wasn\'t recorded. Repeat the weight and note how hard it felt.',
   HOLD_NEAR_FAILURE: 'The last set was close to your limit. Same weight and reps until it feels more controlled.',

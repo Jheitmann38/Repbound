@@ -67,6 +67,7 @@ function checkSession(s: unknown, i: number, errors: string[]): void {
   s.exercises.forEach((e, j) => {
     const ea = `${at}.exercises[${j}]`;
     if (!isObj(e) || !isStr(e.id) || !isStr(e.exerciseId) || !Array.isArray(e.sets)) return void errors.push(`${ea} invalid`);
+    if (e.form !== undefined && e.form !== 'clean' && e.form !== 'breakdown') errors.push(`${ea}.form invalid`);
     e.sets.forEach((x, k) => {
       const sa = `${ea}.sets[${k}]`;
       if (!isObj(x) || !isStr(x.id) || typeof x.completed !== 'boolean') return void errors.push(`${sa} invalid`);
@@ -158,7 +159,7 @@ export function parseBackup(text: string): ParseResult {
 /**
  * Brings older data up to the current schema. v1 → v2 → v3 → v4 only added optional fields
  * (v2: readiness, plan, coach advice, effort flags, weekly target; v3: form, learned, equipment
- * confirmation, check-ins, target history; v4: avatar cosmetic choices; v5: body measurements, empty for older backups), so older records are valid as-is. XP is never stored: it is recomputed.
+ * confirmation, check-ins, target history; v4: avatar cosmetic choices; v5: body measurements, empty for older backups; v6: movement-level form report, absent = not reported), so older records are valid as-is. XP is never stored: it is recomputed.
  * Raw values are never rewritten.
  */
 export function migrateData(data: AppData, fromVersion: number): AppData {

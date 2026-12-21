@@ -4,6 +4,7 @@ import { knownDumbbellLoads } from '../equipment.ts';
 import { convertLoad } from '../util.ts';
 import { CONFIG, RULES_VERSION, type ReasonCode } from './rules.ts';
 import { wasPoorDay, type ReadinessAssessment } from './readiness.ts';
+import { allClean, hasBreakdown } from '../form.ts';
 
 // Per-exercise progression (spec §6.3–6.4). Pure: same inputs, same output.
 // Only completed working sets from the same exercise ID are compared; warm-ups never count,
@@ -243,6 +244,7 @@ export function recommend(def: ExerciseDefinition, ctx: RecommendContext): Recom
   const nearFailure = eff.rirs.some((r) => r === '0' || r === '1');
 
   // ---------------------------------------------------------------- time-based holds and carries
+  if (def.metric === 'time' && hasBreakdown(lw.inst)) return formBreakdown(def, rec, withWorking, loads, unit, cur);
   if (def.metric === 'time') {
     const target = lw.inst.targetSeconds ?? def.defaultSeconds ?? 20;
     const allHit = eff.values.every((v) => v >= target);
@@ -276,7 +278,12 @@ export function recommend(def: ExerciseDefinition, ctx: RecommendContext): Recom
     } else rec.action = 'hold'; // bodyweight/band: same setup; the exercise page lists easier regressions
     return rec;
   }
+  // Self-reported form breakdown (spec §6.3): a single report holds; repeated reports step back.
+  if (hasBreakdown(lw.inst)) return formBreakdown(def, rec, withWorking, loads, unit, cur);
   if (eff.incomplete) return hold('HOLD_UNFINISHED');
+  // A load increase (or a harder setup) needs explicit clean evidence on every contributing working set.
+  // Clean is never inferred from reps or RIR; an unreported set holds with an explanation.
+  const clean = allClean(lw.inst, sets);
 
   const extendRange = () => {
     rec.repsMin = min;
@@ -288,6 +295,7 @@ export function recommend(def: ExerciseDefinition, ctx: RecommendContext): Recom
     if (!lastRir || lastRir === 'unknown') return hold('HOLD_TOP_EFFORT_UNKNOWN');
     if (nearFailure) return hold('HOLD_NEAR_FAILURE');
     if (!ctx.assessment.allowPromotion) return hold('NO_PROMOTION_TODAY');
+    if (!clean && (def.convention === 'bodyweight' || def.convention === 'band')) return hold('HOLD_FORM_UNCONFIRMED');
     if (def.convention === 'bodyweight') {
       // Q12: no extrapolation to a harder variant or a max; the user decides on a harder setup.
       rec.action = 'add_reps';
@@ -309,6 +317,7 @@ export function recommend(def: ExerciseDefinition, ctx: RecommendContext): Recom
       rec.reasons.push(loads.length ? 'AT_MAX_KNOWN_LOAD' : 'LOADS_UNKNOWN');
       return rec;
     }
+    if (!clean) return hold('HOLD_FORM_UNCONFIRMED');
     if (isLargeJump(cur, up, unit)) {
       rec.action = 'add_reps';
       extendRange();
@@ -331,6 +340,37 @@ export function recommend(def: ExerciseDefinition, ctx: RecommendContext): Recom
   rec.action = 'add_reps';
   rec.repTotalTarget = Math.min(total + 2, eff.values.length * max);
   rec.reasons.push(def.convention === 'bodyweight' ? 'BW_ADD_REPS' : def.convention === 'band' ? 'BAND_ADD_REPS' : 'ADD_REPS');
+  return rec;
+}
+
+/**
+ * Form broke down last time. Once → keep the setup and repeat. On the last two comparable exposures in a row
+ * ("repeated poor form", §6.3) → the next smaller known load, a shorter hold, or the same bodyweight/band setup
+ * with the exercise page's easier regressions. Never a forced failure, never an increase.
+ */
+function formBreakdown(def: ExerciseDefinition, rec: Recommendation, exps: Exposure[], loads: number[], unit: Unit, cur: number | undefined): Recommendation {
+  const repeated = exps.length >= 2 && hasBreakdown(exps[0]!.inst) && hasBreakdown(exps[1]!.inst);
+  if (def.metric === 'time') rec.seconds = exps[0]!.inst.targetSeconds ?? def.defaultSeconds ?? 20;
+  if (!repeated) {
+    rec.action = 'hold';
+    rec.reasons.push('HOLD_FORM_BREAKDOWN');
+    return rec;
+  }
+  rec.reasons.push('REDUCE_REPEATED_BREAKDOWN');
+  rec.action = 'hold';
+  if (def.metric === 'time' && rec.seconds !== undefined) {
+    const shorter = Math.max(def.defaultSeconds ?? 10, rec.seconds - CONFIG.timeStepSec);
+    if (shorter < rec.seconds) {
+      rec.seconds = shorter;
+      rec.action = 'reduce';
+    }
+  } else if (isLoaded(def) && cur !== undefined) {
+    const down = nextDown(loads, cur);
+    if (down !== undefined) {
+      rec.load = { value: down, unit };
+      rec.action = 'reduce';
+    }
+  }
   return rec;
 }
 

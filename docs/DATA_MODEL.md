@@ -1,4 +1,4 @@
-# Data model (schema v5)
+# Data model (schema v6)
 
 Source of truth: `src/domain/types.ts`. Everything is stored locally in IndexedDB `repbound`.
 
@@ -36,14 +36,18 @@ Key rules:
 - **AppData.measurements** `Measurement[]`, stored as one `meta` record `{ id: 'measurements', entries }` (IndexedDB version unchanged, so older builds can still open the database). Each: `id`, `kind` (`body_weight` | `body_fat` | `lean_mass`), `value`, `unit` (lb/kg for weight and lean mass, % for body fat; as entered), `dateKey` (date measured, not in the future), `timezone`, `method` (`scale` | `smart_scale_bia` | `handheld_bia` | `calipers` | `dexa` | `other`, allowed per kind), `source: 'manual'`, optional `note` (≤200), `createdAt`, `updatedAt`. Never inferred or derived; read only by the Progress screen.
 - **Derived, not stored**: weekly consistency and exercise records (`src/domain/progress`).
 
+### Added in schema v6 (relay 034, optional)
+- **ExerciseInstance.form**: `'clean' | 'breakdown'`, the user's own report for every working set of that movement in that workout (both sides). Absent = not reported. Breakdown wins over per-set clean ticks; it blocks progression and excludes the movement from records and clean awards. See `src/domain/form.ts`.
+
 ## Backup format
 ```json
-{ "format": "repbound-backup", "schemaVersion": 5, "appVersion": "0.3.0", "libraryVersion": 1,
+{ "format": "repbound-backup", "schemaVersion": 6, "appVersion": "0.3.0", "libraryVersion": 1,
   "createdAt": "ISO", "data": { "profile": {}, "settings": {}, "equipment": [], "sessions": [], "measurements": [] } }
 ```
 Validation (`src/domain/backup.ts`): format, supported schema (≤ current), timestamps, statuses, numeric fields, units, duplicate IDs, at most one in-progress session. Import is **replace-only** in V1, previewed and confirmed, then applied in one transaction.
 
 ## Migration policy
+- v5 → v6: additive only (`ExerciseInstance.form`); older backups import as not reported. A v6 backup is refused by older app versions.
 - v4 → v5: additive only (`measurements`); older backups import with an empty list. A v5 backup is refused by older app versions.
 
 Bump `SCHEMA_VERSION` for any record change, and the IndexedDB version only when stores or indexes change. Add an upgrade step in `db.ts` and a migration in `migrateData` (`backup.ts`). Never delete user stores. Test with an old-version fixture.

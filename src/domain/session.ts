@@ -115,6 +115,17 @@ export function updateSet(s: Session, instanceId: string, setId: string, patch: 
   return mapInstance(s, instanceId, (e) => ({ ...e, sets: e.sets.map((x) => (x.id === setId ? { ...x, ...patch } : x)) }));
 }
 
+/**
+ * Movement-level form report (v6): 'clean' or 'breakdown' for every working set of this movement in this workout,
+ * or undefined (not reported). Per-set "Form felt clean" ticks from older versions are kept as they are.
+ */
+export function setMovementForm(s: Session, instanceId: string, form: 'clean' | 'breakdown' | undefined): Session {
+  return mapInstance(s, instanceId, (e) => {
+    const { form: _old, ...rest } = e;
+    return form ? { ...rest, form } : rest;
+  });
+}
+
 export function removeSet(s: Session, instanceId: string, setId: string): Session {
   return mapInstance(s, instanceId, (e) => ({ ...e, sets: e.sets.filter((x) => x.id !== setId) }));
 }

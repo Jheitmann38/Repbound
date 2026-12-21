@@ -4,11 +4,13 @@
 
 ## Resume here
 - **Deployment recorded (relay 032):** Phase 3 approved at `d5a965d` (relay 031); `main` `98ae874` = `d5a965d` + version bump and docs. A clean build of `98ae874` is byte-identical to gh-pages `5f9c2da`. iPhone update and history check after this deploy: **pending** (owner, `IPHONE_TEST.md` steps 0–2).
-- **Phase 4 audit started (relay 033):** results in `docs/QA-AUDIT.md`. 22 of 26 pass on automated evidence. Q04 has a gap (poor form isn't an input, so it can't block a load increase: product decision needed). Q19 and Q21 pass their automated parts with device checks pending; Q24 is device-only and pending.
-- **Accessibility:** new automated probe (`tests/e2e/a11y.mjs`, e2e "accessibility probe…"): names, AA contrast, 24 px targets, visible focus, lang/h1, overflow on every tab, light/dark, 320/390/430 px. Fixed light-theme gold contrast (`--gold #6e4d0e`, `--gold-2 #7d5812`). Advisory: some 40 px secondary controls are under Apple's 44 pt guideline (product to decide).
+- **Phase 4 audit (relay 033, 034):** results in `docs/QA-AUDIT.md`. 23 of 26 pass on automated evidence. Q19 and Q21 pass their automated parts with device checks pending; Q24 is device-only and pending.
+- **Q04 fix (relay 034, product decision 034):** optional movement-level form report (Clean / Broke down / Not reported, schema v6 `ExerciseInstance.form`) in guided and list mode. Coach rules `coach-1.1.0`: a heavier weight, large-jump option, harder bodyweight setup or next band needs explicit clean evidence on every contributing working set; otherwise hold with an explanation. Breakdown once holds; twice in a row steps back. Clean never overrides RIR, unfinished sets, pain or readiness; nothing is inferred from reps or RIR. Breakdown sets are excluded from records and clean/PR quests; unknowns change no XP. `tests/unit/form.test.ts` (11) and e2e guided ↔ list parity + reload. Details in `QA-AUDIT.md`.
+- **Accessibility:** new automated probe (`tests/e2e/a11y.mjs`, e2e "accessibility probe…"): names, AA contrast, 24 px targets, visible focus, lang/h1, overflow on every tab, light/dark, 320/390/430 px. Fixed light-theme gold contrast (`--gold #6e4d0e`, `--gold-2 #7d5812`). Relay 034: measured controls are now ≥ 44×44 CSS px (chips, segmented, small buttons/icons, set-type, rest timer, summaries, record and profile links), asserted on every tab and on the guided/list workout screens at 320/390 px; exceptions (inline links, unprobed sheets/onboarding) in `QA-AUDIT.md`.
 - **Upgrade check:** `scripts/verify-legacy-upgrade.mjs` now matches the banner when Settings shows the same text and checks the version from `dist/version.json`; published alpha.3 and alpha.4 installs upgrade and keep data.
-- **Docs added:** `QA-AUDIT.md`, `RELEASE_NOTES.md`, `IPHONE_TEST.md` (safe real-iPhone script: backup first, no deletions, restore by re-importing the same backup).
-- Version on `relay-dev` stays 0.3.0-alpha.4 (build hash differs from live because of the CSS fix); bump when a release is approved.
+- **Docs added:** `QA-AUDIT.md`, `RELEASE_NOTES.md`, `IPHONE_TEST.md` (safe real-iPhone script: backup first; the restore test runs only in a verified-empty isolated store with fictional data or on a separate device, never over real data).
+- Version on `relay-dev` stays 0.3.0-alpha.4 (build hash differs from live); schema is now v6, so a release must bump the version. Backups made by the relay-dev build can't be imported by the live alpha.4.
+- Checks (relay 034, build sandbox, headless Chromium): typecheck · unit 146/146 · build · privacy audit · e2e 24/24.
 
 ## Earlier development notes
 - **Relay:** ChatGPT (product/QA), Claude (engineering) and Grok (review) coordinate through numbered files; see `RELAY.md` in the owner's relay folder. Code work happens on `relay-dev`; only the owner approves merging to `main`.
@@ -161,6 +163,7 @@ Owner report: the installed iPhone app stayed on 0.2.0 after 0.3.0-alpha.2 went 
 ## Changelog
 ### Unreleased (`relay-dev`)
 - Phase 4: light-theme gold contrast raised to WCAG AA; automated accessibility probe; Q01–Q26 audit, release notes and iPhone test script.
+- Relay 034: movement form report (Clean / Broke down / Not reported) gates load increases (coach-1.1.0, schema v6); 44 px touch targets.
 ### 0.3.0-alpha.4 (2026-12-21, deployed; `main` 98ae874, gh-pages 5f9c2da, build a85fd3a9d217)
 - Progress dashboard: weekly training consistency (4/12/26 weeks), all-time exercise records with dates, units and source workouts, optional body weight / estimated body fat / estimated lean mass with charts, raw entries, correction and removal. Schema v5 (additive).
 - Phase 3 Part 2B: layered avatar with supplied artwork, gear tiers, muscle-group effort.

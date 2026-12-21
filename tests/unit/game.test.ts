@@ -384,7 +384,7 @@ test('backup v3: game fields round-trip, v2 backups still import, malformed game
     measurements: [],
   };
   const b = makeBackup(app, '0.3.0');
-  assert.equal(b.schemaVersion, 5); // v4 added avatar choices, v5 measurements; game fields unchanged
+  assert.equal(b.schemaVersion, 6); // v4 avatar choices, v5 measurements, v6 movement form; game fields unchanged
   const r = parseBackup(serializeBackup(b));
   assert.ok(r.ok);
   assert.deepEqual(r.backup.data, app);

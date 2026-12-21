@@ -1,4 +1,5 @@
 import type { AppData, ExerciseInstance, Profile, RirBand, Session, SetRecord } from '../types.ts';
+import { isCleanSet } from '../form.ts';
 import { getExercise } from '../exercises.ts';
 import { weekStartKey } from '../util.ts';
 import { newPRs } from '../coach/prs.ts';
@@ -183,7 +184,7 @@ function strictPrView(s: Session): Session {
           const n = (ordinal.get(side) ?? 0) + 1;
           ordinal.set(side, n);
           const planned = n <= e.targetSets;
-          return planned && x.completed && !x.incomplete && !x.pain && x.form === 'clean' && !!x.rir && GOOD_RIR.includes(x.rir);
+          return planned && x.completed && !x.incomplete && !x.pain && isCleanSet(e, x) && !!x.rir && GOOD_RIR.includes(x.rir);
         });
         return { ...e, sets };
       }),
@@ -296,7 +297,7 @@ export function buildLedger(data: Pick<AppData, 'profile' | 'sessions' | 'equipm
           // Valid exposures only: a set the user couldn't finish doesn't calibrate (pain was already excluded).
           const valid = sets.filter((x) => !x.set.incomplete);
           const practiced = new Set(valid.filter((x) => x.set.type === 'practice').map((x) => x.inst.exerciseId));
-          const clean = new Set(sets.filter((x) => x.set.form === 'clean').map((x) => x.inst.exerciseId));
+          const clean = new Set(sets.filter((x) => isCleanSet(x.inst, x.set)).map((x) => x.inst.exerciseId));
           for (const id of [...clean].sort()) {
             if (!seen.has(id) && !practiced.has(id)) continue; // not calibrated yet
             const set = cleanSessions.get(id) ?? new Set<string>();

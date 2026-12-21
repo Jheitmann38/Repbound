@@ -42,8 +42,24 @@ after(async () => {
 
 const shot = (name) => page.screenshot({ path: `${OUT}${name}.png`, fullPage: false });
 const noHorizontalOverflow = async (label) => {
-  const { sw, cw } = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth }));
-  assert.ok(sw <= cw + 1, `${label}: horizontal overflow ${sw} > ${cw}`);
+  const { sw, cw, wide } = await page.evaluate(() => {
+    const cw = document.documentElement.clientWidth;
+    const wide = [...document.querySelectorAll('body *')]
+      .filter((e) => e.getBoundingClientRect().right + scrollX > cw + 1 && !e.closest('.tabbar') && ![...e.children].some((c) => c.getBoundingClientRect().right + scrollX > cw + 1))
+      .slice(0, 4)
+      .map((e) => `${e.parentElement?.className ?? ''} > ${e.tagName.toLowerCase()}.${String(e.className).split(' ')[0]} "${(e.textContent ?? '').trim().slice(0, 20)}" right=${Math.round(e.getBoundingClientRect().right + scrollX)}`);
+    return { sw: document.documentElement.scrollWidth, cw, wide };
+  });
+  assert.ok(sw <= cw + 1, `${label}: horizontal overflow ${sw} > ${cw} (${wide.join('; ')})`);
+};
+
+/** Accessibility probe on the current screen (names, AA contrast, 24 px and 44 px targets). */
+const probeScreen = async (label) => {
+  const p = await page.evaluate(pageProbe);
+  assert.deepEqual(await unnamedControls(page), [], `${label}: unnamed controls`);
+  assert.deepEqual(p.contrast, [], `${label}: contrast`);
+  assert.deepEqual(p.targets, [], `${label}: targets below 24 px`);
+  assert.deepEqual(p.small44, [], `${label}: targets below 44 px`);
 };
 
 test('first run: onboarding with equipment, autosaved', async () => {
@@ -234,8 +250,21 @@ test('coach: check-in, recommended plan, guided logging with effort, list switch
   await effort.getByRole('button', { name: '2 to 3 reps left' }).click();
   await effort.getByRole('button', { name: "Couldn't finish this set" }).click();
   assert.equal(await effort.getByRole('button', { name: "Couldn't finish this set" }).getAttribute('aria-pressed'), 'true');
+  // Movement-level form report (relay 034): optional, three states, same control in guided and list.
+  const formGroup = (root) => root.getByRole('radiogroup', { name: 'Form on every working set of this movement' });
+  assert.equal(await formGroup(page).getByRole('radio', { name: 'Not reported' }).getAttribute('aria-checked'), 'true');
+  await formGroup(page).getByRole('radio', { name: 'Broke down' }).click();
+  assert.equal(await formGroup(page).getByRole('radio', { name: 'Broke down' }).getAttribute('aria-checked'), 'true');
+  await page.getByText("These sets won't count as records.").waitFor();
   await shot('15-guided-effort');
   await noHorizontalOverflow('guided 390');
+  await probeScreen('guided 390');
+  await page.setViewportSize({ width: 320, height: 640 });
+  await noHorizontalOverflow('guided 320');
+  await probeScreen('guided 320');
+  await formGroup(page).evaluate((e) => e.scrollIntoView({ block: 'center' }));
+  await shot('15b-guided-form-320');
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole('button', { name: /^Next: / }).click();
   await page.getByText(/^Exercise 2 of \d+$/).waitFor();
   // Switch to list: same sets, same completion (Q16).
@@ -244,12 +273,27 @@ test('coach: check-in, recommended plan, guided logging with effort, list switch
   const doneCount = await region.getByRole('button', { name: /done\. Tap to undo/ }).count();
   assert.ok(doneCount >= 2, `logged sets visible in list (${doneCount})`);
   assert.equal(await region.getByRole('button', { name: "Couldn't finish this set" }).getAttribute('aria-pressed'), 'true');
+  assert.equal(await formGroup(region).getByRole('radio', { name: 'Broke down' }).getAttribute('aria-checked'), 'true', 'form report carried to list');
+  await formGroup(region).getByRole('radio', { name: 'Clean' }).click();
+  assert.equal(await formGroup(region).getByRole('radio', { name: 'Clean' }).getAttribute('aria-checked'), 'true');
   await shot('16-list-same-session');
+  await probeScreen('list 390');
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.waitForTimeout(200);
+  await formGroup(region).evaluate((e) => e.scrollIntoView({ block: 'center' }));
+  await shot('16b-list-form-320');
+  await noHorizontalOverflow('list 320');
+  await probeScreen('list 320');
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole('radio', { name: 'Guided' }).click();
   await page.getByText(/^Exercise 2 of \d+$/).waitFor();
   await page.waitForTimeout(300); // let the view-mode write land before the simulated app kill
   await page.reload();
   await page.getByText(/^Exercise 2 of \d+$/).waitFor(); // resumes where you left off (Q17)
+  await page.getByRole('radio', { name: 'List' }).click();
+  assert.equal(await formGroup(page.getByRole('region', { name: first })).getByRole('radio', { name: 'Clean' }).getAttribute('aria-checked'), 'true', 'form report survives reload');
+  await page.getByRole('radio', { name: 'Guided' }).click();
+  await page.getByText(/^Exercise 2 of \d+$/).waitFor();
   await page.getByRole('button', { name: 'Finish' }).click();
   await page.getByRole('button', { name: /Ended early/ }).click();
   await page.getByRole('heading', { name: 'Next time' }).waitFor();
@@ -857,7 +901,7 @@ test('progress dashboard: empty states, records with dates/units/sources, consis
     const [download] = await Promise.all([p.waitForEvent('download'), p.getByRole('button', { name: 'Export backup' }).click()]);
     const exportedV5 = readFileSync(await download.path(), 'utf8');
     const j = JSON.parse(exportedV5);
-    assert.equal(j.schemaVersion, 5);
+    assert.equal(j.schemaVersion, 6);
     assert.equal(j.data.measurements.length, 4);
     await importText('dashboard-v4-again', dashboardBackup());
     await waitStored([]);
@@ -923,6 +967,7 @@ test('accessibility probe: names, contrast, targets, focus, lang, overflow; 320/
     assert.deepEqual(r.unnamed, [], `${at}: controls without an accessible name`);
     assert.deepEqual(r.contrast, [], `${at}: text below WCAG AA contrast`);
     assert.deepEqual(r.targets, [], `${at}: targets below 24×24 px (WCAG 2.5.8)`);
+    assert.deepEqual(r.small44, [], `${at}: targets below 44×44 CSS px (relay 034 goal; exceptions in docs/QA-AUDIT.md)`);
     assert.deepEqual(r.focus.missing, [], `${at}: focus without a visible indicator`);
     if (r.focus.count !== null) assert.ok(r.focus.count > 3, `${at}: keyboard focus reached controls`);
   }

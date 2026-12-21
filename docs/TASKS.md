@@ -60,8 +60,9 @@
 - [x] Automated accessibility probe (names, AA contrast, 24 px targets, focus, lang/h1, overflow; 320/390/430, light/dark, all tabs) + light-theme contrast fix
 - [x] Release notes (`docs/RELEASE_NOTES.md`) and safe real-iPhone script (`docs/IPHONE_TEST.md`)
 - [x] Legacy upgrade script: alpha.3 and alpha.4 installs → current build, data kept
-- [ ] Product decision: Q04 poor form as a progression gate (gap)
-- [ ] Product decision: 44 pt sizing for 40 px secondary controls (advisory)
+- [x] Q04: movement form report gates load increases; breakdown holds/steps back; records and clean awards exclude breakdown (relay 034, coach-1.1.0, schema v6)
+- [x] 44 CSS px targets, asserted by the probe on tabs and workout screens; exceptions documented (relay 034)
+- [x] iPhone script: restore only in an isolated verified-empty store with fictional data (relay 034)
 - [ ] Owner: iPhone script results (Q19 update to alpha.4, Q21 VoiceOver/Larger Text/safe areas, Q24)
 - [ ] Release candidate build and owner approval to publish
 
@@ -69,8 +70,8 @@
 | ID | Status |
 |---|---|
 | Q01 | ✅ unit: calibration from lightest listed load; unsure adjustables add no loads; plans use listed loads only |
-| Q02–Q03 | ✅ unit: 15→16 lb with low-end reps; 15→20 held with labelled option |
-| Q04 | ◐ unit: RIR 0 / unknown / unfinished → hold. Gap: poor form isn't an input, so it can't block promotion (product decision) |
+| Q02–Q03 | ✅ unit: 15→16 lb with low-end reps (with clean form); 15→20 held with labelled option; no increase or option without clean evidence |
+| Q04 | ✅ unit (`coach`, `form.test.ts`): RIR 0 / unknown / unfinished / unreported or partly clean form → hold; breakdown holds, twice steps back; e2e form report parity + reload |
 | Q05 | ✅ unit (no progression from 2 of 3 sets; guided resumes at the open set) + e2e (reload restore) |
 | Q06 | ✅ unit (excluded until cleared) + e2e (pain stop, coach omits it, Settings entry); unit: pain-flagged sets and pain-stopped movements earn no XP or quest progress |
 | Q07–Q09 | ✅ unit + e2e: recovery/soreness/unwell tiers; no make-up volume; 2-week return; 10-minute short plan with honest estimate |
