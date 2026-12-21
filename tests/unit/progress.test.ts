@@ -281,3 +281,79 @@ test('backup v5: measurements validated; older backups (v1–v4) import with an 
   assert.equal(parseBackup(JSON.stringify(notList)).ok, false);
   assert.deepEqual(storedMeasurementProblems(base.measurements[0]), []);
 });
+
+// ---------------------------------------------------------------- records by rep band (relay 029)
+
+import { repBandOf, repBandsFor, repBandRecords, repBandLabel } from '../../src/domain/progress/index.ts';
+
+const bandRows = (g: ReturnType<typeof exerciseRecords>[number] | undefined) => (g?.loadByRepBand ?? []).map((r) => [repBandLabel(r.band), r.set.load?.value, r.set.reps, r.dateKey]);
+
+test('rep bands: 25×5, 20×10, 20×15 curls keep the 10-rep set (QA repro); overall and reps-at-load records unchanged', () => {
+  const s = sess(day(0), 'db_curl', [{ reps: 5, load: 25 }, { reps: 10, load: 20 }, { reps: 15, load: 20 }]);
+  const [g] = exerciseRecords([s]);
+  assert.deepEqual(bandRows(g), [
+    ['1–7 reps (below exercise range)', 25, 5, day(0)],
+    ['8–12 reps (exercise range)', 20, 10, day(0)],
+    ['13+ reps (above exercise range)', 20, 15, day(0)],
+  ]);
+  assert.equal(g?.loadByRepBand[1]?.sessionId, s.id, 'source session');
+  assert.equal(g?.loadByRepBand[1]?.set.load?.unit, 'lb', 'unit kept');
+  assert.equal(g?.maxLoad?.set.load?.value, 25);
+  assert.deepEqual(g?.repsAtLoad.map((r) => r.value), [5, 15]);
+});
+
+test('rep bands: every rep count falls in exactly one band; boundaries; descriptive bands when no range is defined', () => {
+  for (const id of ['db_curl', 'db_bench_press', 'no_such_exercise']) {
+    const bands = repBandsFor(id);
+    for (let reps = 1; reps <= 60; reps++) assert.equal(bands.filter((b) => reps >= b.min && (b.max === undefined || reps <= b.max)).length, 1, `${id} ${reps}`);
+  }
+  assert.deepEqual([7, 8, 12, 13].map((r) => repBandOf('db_curl', r)?.position), ['below', 'in', 'in', 'above']);
+  assert.deepEqual(repBandsFor('no_such_exercise').map(repBandLabel), ['1–5 reps (no set range)', '6–12 reps (no set range)', '13+ reps (no set range)']);
+  const s = sess(day(0), 'db_curl', [{ reps: 7, load: 30 }, { reps: 8, load: 22 }, { reps: 12, load: 24 }, { reps: 13, load: 18 }]);
+  assert.deepEqual(bandRows(exerciseRecords([s])[0]).map((r) => [r[1], r[2]]), [[30, 7], [24, 12], [18, 13]]);
+});
+
+test('rep bands: ties keep the earliest set; heavier later set replaces it; kg and lb compared by weight', () => {
+  const a = sess(day(0), 'db_curl', [{ reps: 10, load: 20 }]);
+  const b = sess(day(2), 'db_curl', [{ reps: 12, load: 20 }]);
+  const c = sess(day(4), 'db_curl', [{ reps: 9, load: 10, unit: 'kg' }]);
+  assert.equal(exerciseRecords([b, a])[0]?.loadByRepBand[0]?.sessionId, a.id, 'tie keeps the earlier session');
+  const r = exerciseRecords([a, b, c])[0]?.loadByRepBand[0];
+  assert.equal(r?.sessionId, c.id, '10 kg ≈ 22 lb beats 20 lb');
+  assert.deepEqual(r?.set.load, { value: 10, unit: 'kg' });
+});
+
+test('rep bands: same exclusions as workout PRs; sides separate; no bands for bodyweight, band or timed sets', () => {
+  const sessions = [
+    sess(day(0), 'db_curl', [{ reps: 10, load: 15 }, { reps: 10, load: 40, type: 'warmup' }, { reps: 10, load: 35, type: 'practice' }, { reps: 10, load: 30, incomplete: true }, { reps: 10, load: 25, pain: true }, { reps: 10, load: 50, completed: false }]),
+    sess(day(1), 'db_curl', [{ reps: 10, load: 50 }], { painStopped: true }),
+    sess(day(2), 'db_curl', [{ reps: 10, load: 45 }], { status: 'abandoned' }),
+    sess(day(3), 'db_curl', [{ reps: 10, load: 45 }], { status: 'in_progress' }),
+    sess(day(4), 'db_curl', [{ reps: 10, load: 45 }], { status: 'draft' }),
+    sess(day(5), 'single_arm_db_row', [{ reps: 10, load: 20, side: 'left' }, { reps: 10, load: 25, side: 'right' }]),
+    sess(day(6), 'elevated_pushup', [{ reps: 14 }]),
+    sess(day(7), 'incline_plank', [{ seconds: 30 }]),
+  ];
+  const recs = exerciseRecords(sessions);
+  assert.deepEqual(bandRows(recs.find((g) => g.exerciseId === 'db_curl')).map((r) => r[1]), [15]);
+  assert.deepEqual(recs.filter((g) => g.exerciseId === 'single_arm_db_row').map((g) => [g.side, g.loadByRepBand[0]?.set.load?.value]), [['left', 20], ['right', 25]]);
+  assert.deepEqual(recs.find((g) => g.exerciseId === 'elevated_pushup')?.loadByRepBand, []);
+  assert.deepEqual(recs.find((g) => g.exerciseId === 'incline_plank')?.loadByRepBand, []);
+  assert.equal([...repBandRecords(sessions).values()].every((r) => r.kind === 'max_load'), true);
+});
+
+test('rep bands: deletion, edits and backup restore just recompute; storage order never matters; coach PRs untouched', () => {
+  const a = sess(day(0), 'db_curl', [{ reps: 10, load: 15 }]);
+  const b = sess(day(2), 'db_curl', [{ reps: 10, load: 20 }, { reps: 15, load: 15 }]);
+  assert.equal(exerciseRecords([a, b])[0]?.loadByRepBand[0]?.sessionId, b.id);
+  assert.equal(exerciseRecords([a])[0]?.loadByRepBand[0]?.sessionId, a.id, 'deleting the record session falls back');
+  assert.equal(exerciseRecords([a])[0]?.loadByRepBand.length, 1);
+  const edited = { ...b, exercises: b.exercises.map((e) => ({ ...e, sets: e.sets.map((x) => ({ ...x, pain: true })) })) };
+  assert.equal(exerciseRecords([a, edited])[0]?.loadByRepBand[0]?.sessionId, a.id, 'marked as pain → not eligible');
+  assert.deepEqual(exerciseRecords([b, a]), exerciseRecords([a, b]));
+  const d = app([a, b]);
+  const r = parseBackup(serializeBackup(makeBackup(d, '0.3.0')));
+  assert.ok(r.ok);
+  if (r.ok) assert.deepEqual(exerciseRecords(r.backup.data.sessions), exerciseRecords([a, b]));
+  assert.equal([...computePRs([a, b]).values()].some((p) => p.context?.startsWith('reps:')), false, 'workout PRs (coach, XP, quests) are unchanged');
+});

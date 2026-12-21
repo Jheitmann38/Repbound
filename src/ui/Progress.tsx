@@ -4,7 +4,7 @@ import { getExercise } from '../domain/exercises.ts';
 import { weekStartKey } from '../domain/util.ts';
 import type { Session, SetRecord } from '../domain/types.ts';
 import { Card, Confirm, fmtDate, go, Icon, Screen, Segmented } from './common.tsx';
-import { consistency, exerciseRecords, rangeStart, RANGE_WEEKS, type RangeWeeks } from '../domain/progress/index.ts';
+import { consistency, exerciseRecords, rangeStart, repBandLabel, RANGE_WEEKS, type RangeWeeks, type RepBandRecord } from '../domain/progress/index.ts';
 import { targetLabel } from '../domain/coach/schedule.ts';
 import { WeekBars } from './Charts.tsx';
 import { BodyMetricsCard, todayKeyNow } from './Metrics.tsx';
@@ -123,10 +123,16 @@ function recordLine(r: PrRecord, unit: 'lb' | 'kg'): string {
   }
 }
 
+function bandLine(r: RepBandRecord, unit: 'lb' | 'kg'): string {
+  const x = r.set;
+  const load = x.load ? `${formatLoad(x.load.value, x.load.unit, unit)}${convSuffix(x)}` : '';
+  return `Heaviest at ${repBandLabel(r.band)}: ${load} × ${x.reps ?? 0}`;
+}
+
 function RecordRow({ r, unit }: { r: PrRecord; unit: 'lb' | 'kg' }) {
   return (
     <li>
-      <span>{recordLine(r, unit)}</span>
+      <span>{'band' in r ? bandLine(r as RepBandRecord, unit) : recordLine(r, unit)}</span>
       <small className="muted">
         {' '}
         · <a href={`#/progress/session/${r.sessionId}`}>{fmtDate(r.dateKey)}</a>
@@ -161,6 +167,9 @@ function RecordsCard() {
                   </summary>
                   <ul className="record-rows">
                     {g.maxLoad && <RecordRow r={g.maxLoad} unit={unit} />}
+                    {g.loadByRepBand.length > 0 && <li className="group-label">By rep range</li>}
+                    {g.loadByRepBand.map((r) => <RecordRow key={`b${r.context}`} r={r} unit={unit} />)}
+                    {g.repsAtLoad.length > 0 && <li className="group-label">By load</li>}
                     {g.maxReps.map((r) => <RecordRow key={`r${r.context ?? ''}`} r={r} unit={unit} />)}
                     {g.maxSeconds.map((r) => <RecordRow key={`s${r.context ?? ''}`} r={r} unit={unit} />)}
                     {g.repsAtLoad.map((r) => <RecordRow key={`l${r.context ?? ''}`} r={r} unit={unit} />)}
@@ -171,7 +180,7 @@ function RecordsCard() {
           })}
         </ul>
       )}
-      <p className="hint">Best finished working sets of each exercise, all time. Warm-ups, practice sets, unfinished sets and movements stopped for pain don't count. Sides are kept separate. No one-rep-max estimates.</p>
+      <p className="hint">Best finished working sets of each exercise, all time. Warm-ups, practice sets, unfinished sets and movements stopped for pain don't count. Sides are kept separate. Rep ranges come from each exercise's own range (below, within, above); exercises without one use 1–5, 6–12 and 13+. No one-rep-max estimates.</p>
     </Card>
   );
 }

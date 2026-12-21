@@ -754,12 +754,17 @@ test('progress dashboard: empty states, records with dates/units/sources, consis
     await benchRow.getByText('Most reps at 20 lb per dumbbell: 10').waitFor();
     await benchRow.getByText('Most reps at 15 lb per dumbbell: 12').waitFor();
     await benchRow.getByText('Most reps at 12 lb per dumbbell: 10').waitFor();
+    // Heaviest per rep range (spec §9): 20 × 8 was first, the later 20 × 10 tie does not move it.
+    await benchRow.getByText('By rep range').waitFor();
+    const band = benchRow.locator('.record-rows li', { hasText: 'Heaviest at 8–12 reps (exercise range): 20 lb per dumbbell × 8' });
+    await band.waitFor();
+    assert.match(await band.locator('a').getAttribute('href'), /#\/progress\/session\/dash-30-completed$/);
     assert.equal(await rec.getByText(/40 lb/).count(), 0, 'stopped workout never counts');
     await rec.getByText('Single-arm supported dumbbell row (left)').waitFor();
     await rec.getByText('Single-arm supported dumbbell row (right)').waitFor();
     await full('54-progress-records');
     // Source session link opens that workout; back keeps history access.
-    assert.match(await benchRow.locator('.record-rows li', { hasText: 'Heaviest' }).locator('a').getAttribute('href'), /#\/progress\/session\/dash-30-completed$/);
+    assert.match(await benchRow.locator('.record-rows li', { hasText: 'Heaviest: ' }).locator('a').getAttribute('href'), /#\/progress\/session\/dash-30-completed$/);
     const src = benchRow.locator('.record-rows li', { hasText: 'Most reps at 20 lb' }).locator('a');
     assert.match(await src.getAttribute('href'), /#\/progress\/session\/dash-8-completed$/, '20 × 10 first done 8 days ago');
     await src.click();
