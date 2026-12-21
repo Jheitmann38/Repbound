@@ -9,7 +9,7 @@ import { EquipmentScreen, SettingsScreen } from './ui/Settings.tsx';
 import { Onboarding } from './ui/Onboarding.tsx';
 import { ExerciseDetail } from './ui/Exercises.tsx';
 import * as S from './domain/session.ts';
-import { applyUpdate, clearUpdateMessage, setUpdateGuard } from './update.ts';
+import { applyUpdate, clearUpdateMessage, restartApp, setUpdateGuard } from './update.ts';
 import { useUpdate } from './ui/useUpdate.ts';
 import { DeveloperScreen } from './ui/Developer.tsx';
 
@@ -74,6 +74,14 @@ export function App() {
           <span>An update is ready.</span>
           <button className="btn primary sm" disabled={update.busy === 'applying'} onClick={() => void applyUpdate()}>
             {update.busy === 'applying' ? 'Updating…' : 'Update now'}
+          </button>
+        </div>
+      )}
+      {update.restartPending && !inSession && !onDevMenu && (
+        <div className="banner" role="status">
+          <span>{update.message?.text ?? 'Restart to finish the update.'}</span>
+          <button className="btn primary sm" onClick={() => void restartApp()}>
+            Restart
           </button>
         </div>
       )}

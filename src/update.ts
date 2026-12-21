@@ -16,7 +16,8 @@
 // version.json is fetched by the service worker on request (CSP connect-src 'self').
 
 import { APP_VERSION } from './version.ts';
-import { writesSettled } from './data/writes.ts';
+import { waitForWrites, writesInFlight } from './data/writes.ts';
+import { createReloadGate, type ReloadOutcome } from './reloadGate.ts';
 
 export type CheckResult = 'up-to-date' | 'update-ready' | 'server-newer' | 'offline' | 'timeout' | 'error' | 'unsupported';
 
@@ -45,6 +46,8 @@ export interface UpdateState {
   lastSuccessfulCheck?: string;
   busy?: 'checking' | 'applying';
   message?: UpdateMessage;
+  /** An update (or restart) is ready but the reload was held back (a save still in flight, or a workout started). */
+  restartPending?: boolean;
 }
 
 const LAST_CHECK_KEY = 'repbound.update.lastCheck';
@@ -311,14 +314,13 @@ export async function applyUpdate(): Promise<boolean> {
   w.postMessage('SKIP_WAITING'); // understood by 0.1.0–0.3.0-alpha.2 workers too
   try {
     await withTimeout(changed, TIMEOUTS.activate, 'activate');
-    reloadOnce(true);
-    return true;
   } catch {
     applying = false;
     store.set(PENDING_KEY, null, session());
     setState({ busy: undefined, message: { kind: 'error', text: "The update didn't start. Close the app completely and reopen it, then try again." } });
     return false;
   }
+  return (await reloadOnce(true)) === 'reloaded';
 }
 
 /**
@@ -345,32 +347,52 @@ export async function forceUpdate(): Promise<boolean> {
     } catch {
       /* fall through to reload; registration runs again on load */
     }
-    reloadOnce(true);
-    return true;
+    return (await reloadOnce(true)) === 'reloaded';
   }
   return false;
 }
 
-/** Plain reload (same version). Refuses during a workout. */
-export function restartApp(): boolean {
+const SAVING: UpdateMessage = { kind: 'info', text: "Still saving your last change, so the app didn't restart yet. Nothing was lost. Tap Restart in a moment to finish." };
+const WORKOUT_HOLD: UpdateMessage = { kind: 'info', text: 'A workout started, so the restart is on hold. It finishes after you finish or end the workout.' };
+
+/** One gate per page: waits for saves in flight, re-checks the workout guard and live saves, then reloads at most once. */
+const gate = createReloadGate({
+  waitForWrites,
+  writesInFlight,
+  guard: () => guard(),
+  reload: () => {
+    // Only now are the loop-guard flags consumed: a held-back reload can be retried.
+    reloaded = true;
+    store.set(RELOAD_KEY, String(Date.now()), session());
+    location.reload();
+  },
+});
+
+function held(outcome: ReloadOutcome) {
+  if (outcome === 'saving') setState({ busy: undefined, restartPending: true, message: SAVING });
+  if (outcome === 'workout') setState({ busy: undefined, restartPending: true, message: WORKOUT_HOLD });
+}
+
+/** Plain reload (same version), also used to finish a held-back update. Refuses during a workout. */
+export async function restartApp(): Promise<boolean> {
   if (guard()) {
     setState({ message: { kind: 'info', text: 'A workout is in progress. Finish or end it before restarting.' } });
     return false;
   }
-  void writesSettled().then(() => location.reload());
-  return true;
+  const outcome = await gate();
+  held(outcome);
+  return outcome === 'reloaded';
 }
 
 /** Reload at most once per page, and never twice within 10 seconds across reloads (no loops). */
 let reloaded = false;
-function reloadOnce(force = false) {
-  if (reloaded) return;
+async function reloadOnce(force = false): Promise<ReloadOutcome | 'skipped'> {
+  if (reloaded) return 'skipped';
   const last = Number(store.get(RELOAD_KEY, session()) ?? 0);
-  if (!force && Date.now() - last < 10_000) return;
-  reloaded = true;
-  store.set(RELOAD_KEY, String(Date.now()), session());
-  // Let any save still in flight land first (bounded), so the reload can't abort it (QA 016).
-  void writesSettled().then(() => location.reload());
+  if (!force && Date.now() - last < 10_000) return 'skipped';
+  const outcome = await gate();
+  held(outcome);
+  return outcome;
 }
 
 /** After a reload started by an update, report whether the version actually changed. Never retries by itself. */
@@ -395,7 +417,7 @@ export function initUpdates(swUrl = './sw.js') {
   sw.addEventListener('controllerchange', () => {
     syncFromRegistration();
     // Only follow a controller change we asked for (or another tab's "Update now"), once.
-    if (!applying && state.waiting) reloadOnce();
+    if (!applying && state.waiting) void reloadOnce();
   });
   const start = () => {
     sw.register(swUrl, { scope: './' })

@@ -78,7 +78,7 @@ export function DeveloperScreen() {
             <button className="btn primary" disabled={busy || inSession} onClick={() => void forceUpdate()}>
               {u.busy === 'applying' ? 'Updating…' : 'Force update and restart'}
             </button>
-            <button className="btn ghost" disabled={busy || inSession} onClick={() => restartApp()}>
+            <button className="btn ghost" disabled={busy || inSession} onClick={() => void restartApp()}>
               Restart app
             </button>
           </div>

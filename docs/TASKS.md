@@ -47,7 +47,7 @@
 - [x] Tests: eligibility, duplicate prevention (rebuild, reorder, restart, edit, re-import, renamed copies), recovery conflicts, milestone thresholds, breaks, PR quest exclusions, coach independence, v3 backup validation; e2e character flow with reload
 - [x] Product decisions applied (`STATUS.md`): credited sessions, minimum target everywhere, user-chosen recovery check-ins, PR quest clarifications (timed holds excluded), calibration from valid exposures only, forward-only target changes; regression tests added; merged to `main`
 - [x] Part 2A (`relay-dev`, awaiting QA): achievement metadata, earned/locked states with unlock requirements, four skill-tree branches (Technique, Consistency, Recovery, Personal Progress) from `repbound-character.reviewed.json`; state derived from the ledger, XP rules unchanged; unit + e2e (fresh, qualifying completion, reload, 320/390 px)
-- [x] QA 016: update e2e save race fixed (wait for stored target, baseline on A, stored-vs-UI check on B); app reloads wait for in-flight saves; Edge channel option
+- [x] QA 016: update e2e save race fixed (wait for stored target, baseline on A, stored-vs-UI check on B); app reloads go through a reload gate (live save check, workout re-check, held reload with Restart retry; QA 018); Edge channel option
 - [x] `package-lock.json` (`relay-dev`): registry.npmjs.org only, `npm ci` + `npm run check` pass
 - [ ] Part 2B: 10 symbolic avatar cosmetic tiers, muscle-group visualization (§8)
 - [ ] Progress dashboard: PRs, consistency, optional body weight/BIA estimates with source labels (§9)
