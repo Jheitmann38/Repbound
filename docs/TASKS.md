@@ -63,7 +63,8 @@
 - [x] Q04: movement form report gates load increases; breakdown holds/steps back; records and clean awards exclude breakdown (relay 034, coach-1.1.0, schema v6)
 - [x] 44 CSS px targets, asserted by the probe on tabs and workout screens; exceptions documented (relay 034)
 - [x] iPhone script: restore only in an isolated verified-empty store with fictional data (relay 034)
-- [ ] Owner: iPhone script results (Q19 update to alpha.4, Q21 VoiceOver/Larger Text/safe areas, Q24)
+- [x] Owner: iPhone export to Files and restore (Q24, relay 035)
+- [ ] Owner: rest of the iPhone script (Q19 update to alpha.4, Q21 VoiceOver/Larger Text/safe areas, Q24 install/offline/reopen)
 - [ ] Release candidate build and owner approval to publish
 
 ## QA status (Phase 4 audit 2026-12-21; details in `QA-AUDIT.md`)
@@ -88,7 +89,7 @@
 | Q21 | ◐ e2e accessibility probe (names, AA contrast, 24 px targets, focus, lang/h1, overflow) on every tab, light/dark, 320/390/430 px; reduced motion stops the aura. VoiceOver, Larger Text, real safe areas pending on iPhone |
 | Q22 | ✅ privacy audit + e2e no off-origin requests; published gh-pages byte-identical to the audited build |
 | Q23 | ✅ unit: training days by local date key across DST/midnight; XP credits one session per local date key |
-| Q24 | ◐ owner-verified Phase 1 install/offline and alpha.3 update; full script in `IPHONE_TEST.md` pending |
+| Q24 | ◐ owner-verified: Phase 1 install/offline, alpha.3 update, and (relay 035) export to Files + restore with all workouts kept; install/offline/reopen on alpha.4 and the rest of `IPHONE_TEST.md` pending |
 | Q25 | ✅ unit + e2e: restricted/pain movements never recommended or offered as substitutes |
 | Q26 | ✅ unit (no inputs → bodyweight calibration plan) + e2e (skippable fields) |
 | Q15 | ✅ unit + e2e: ledger rebuilt from raw records; reorder, restart, edit, re-import and renamed copies never duplicate an award; reload keeps the same XP; skill tree state is derived from the ledger (reload keeps the same earned set and XP) |
