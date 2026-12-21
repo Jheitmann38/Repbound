@@ -24,7 +24,7 @@ Key rules:
 - **Derived, not stored**: calibration confidence, PRs, next-time recommendations, weekly status. All recomputed from raw sets by `src/domain/coach`.
 
 ### Added in schema v3 (Phase 3, all optional)
-- **Profile**: `learned {exerciseId: ISO}` (user ticked the learning checklist), `equipmentConfirmation {at, noEquipment}`, `checkIns[] {id, at, dateKey, timezone, recommended: 'recovery'}`, `weeklyTargetHistory[] {fromDateKey, target}` (first change also records the old target from `1970-01-01`).
+- **Profile**: `learned {exerciseId: ISO}` (user ticked the learning checklist), `equipmentConfirmation {at, noEquipment}`, `checkIns[] {id, at, dateKey, timezone, recommended: 'recovery', source?: 'readiness' | 'user'}` (one saved per day; unwell → rest is never recorded), `weeklyTargetHistory[] {fromDateKey, target}` (a target saved before history existed is recorded from `2026-12-20`).
 - **SetRecord.form**: `'clean'` when the user reports clean form. Self-reported, never proof.
 - **Derived, not stored**: the XP ledger, level, rank and quest status (`src/domain/game`). IndexedDB version unchanged.
 

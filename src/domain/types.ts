@@ -45,7 +45,7 @@ export interface Profile {
   learned?: Record<string, string>;
   /** The user confirmed their equipment list, or explicitly chose "no equipment". */
   equipmentConfirmation?: { at: string; noEquipment: boolean };
-  /** Check-ins where the coach recommended a recovery day. */
+  /** Recovery check-ins: recommended by the readiness check or chosen by the user ("Recovery instead"). */
   checkIns?: CheckIn[];
   /** When the weekly target changed, so past weeks keep the target that applied then (prospective changes). */
   weeklyTargetHistory?: { fromDateKey: string; target: { min: number; max: number } }[];
@@ -57,8 +57,10 @@ export interface CheckIn {
   /** Local training date of the check-in. */
   dateKey: string;
   timezone: string;
-  /** What the coach recommended. Only 'recovery' days are recorded today. */
+  /** A recovery day. Unwell → rest is never recorded (no reward for illness). */
   recommended: 'recovery';
+  /** 'readiness': the check-in gave the recovery tier. 'user': the user chose "Recovery instead". Absent = 'readiness'. */
+  source?: 'readiness' | 'user';
 }
 
 export interface Settings {

@@ -1,5 +1,6 @@
-// Approved quest catalog (product lead review, 2026-12-20). Copied verbatim from repbound-quests.reviewed.json.
-// Text is product-owned: change it only with a new reviewed catalog. Engineering adds only `threshold`.
+// Approved quest catalog (product lead review, 2026-12-20), from repbound-quests.reviewed.json.
+// r2 (product decisions 2026-12-20): "completed sessions" → "credited sessions"; At Your Pace described as a one-time introductory quest.
+// Text is product-owned: change it only with product approval. Engineering adds only `threshold`.
 
 export type QuestType =
   | 'learn-movement'
@@ -22,7 +23,7 @@ export interface QuestDefinition {
   threshold?: number;
 }
 
-export const QUEST_CATALOG_VERSION = 'quests-2026-12-20-reviewed';
+export const QUEST_CATALOG_VERSION = 'quests-2026-12-20-r2';
 
 export const QUESTS: readonly QuestDefinition[] = [
   {
@@ -38,7 +39,7 @@ export const QUESTS: readonly QuestDefinition[] = [
     id: 'q-weekly-challenge',
     type: 'weekly-challenge',
     title: 'At Your Pace',
-    description: 'Complete a weekly challenge from your plan at your own pace.',
+    description: 'A one-time introductory quest: reach your weekly session target once, at your own pace, even across weeks. (Weekly consistency XP is separate and repeats each week.)',
     criteria: 'Reach the flexible session target for one planned weekly challenge using distinct credited workout days, carrying progress across weeks.',
     xp: 50,
     safetyCondition: 'Rest and breaks pause progress without resetting it, and pain-flagged sets never count.',
@@ -48,7 +49,7 @@ export const QUESTS: readonly QuestDefinition[] = [
     type: 'clean-form-repeat',
     title: 'Finding Your Rhythm',
     description: 'Log how the same movement felt in two sessions.',
-    criteria: 'Self-report clean form on an eligible set of the same calibrated exercise variant in two distinct completed sessions, any time apart.',
+    criteria: 'Self-report clean form on an eligible set of the same calibrated exercise variant in two distinct credited sessions, any time apart.',
     xp: 75,
     safetyCondition: 'Pain-flagged sets never count toward either session.',
   },
@@ -57,7 +58,7 @@ export const QUESTS: readonly QuestDefinition[] = [
     type: 'pr-improvement',
     title: 'On Equal Terms',
     description: 'See a personal record improve during your regular plan.',
-    criteria: 'Improve an existing comparable PR in a later completed session on a planned working set with self-reported clean form and reps in reserve.',
+    criteria: 'Improve an existing comparable PR in a later credited session on a planned working set with self-reported clean form and reps in reserve.',
     xp: 100,
     safetyCondition: 'Exclude pain-flagged, failed, warm-up, extra and noncomparable sets on both sides, and never count load alone.',
   },
@@ -84,7 +85,7 @@ export const QUESTS: readonly QuestDefinition[] = [
     type: 'sessions-milestone',
     title: 'Ten in the Log',
     description: 'Reach 10 sessions at your own pace.',
-    criteria: 'Log 10 completed sessions on distinct credited days with at least one eligible set each, with no time limit.',
+    criteria: 'Log 10 credited sessions on distinct days with at least one eligible set each, with no time limit.',
     xp: 100,
     safetyCondition: 'Exclude pain-flagged sets and skip sessions with no eligible sets left.',
     threshold: 10,
@@ -94,7 +95,7 @@ export const QUESTS: readonly QuestDefinition[] = [
     type: 'sessions-milestone',
     title: 'Quarter Century',
     description: 'Reach 25 sessions at your own pace.',
-    criteria: 'Log 25 completed sessions on distinct credited days with at least one eligible set each, with no time limit.',
+    criteria: 'Log 25 credited sessions on distinct days with at least one eligible set each, with no time limit.',
     xp: 125,
     safetyCondition: 'Exclude pain-flagged sets and skip sessions with no eligible sets left.',
     threshold: 25,
@@ -104,7 +105,7 @@ export const QUESTS: readonly QuestDefinition[] = [
     type: 'sessions-milestone',
     title: 'Fifty and Counting',
     description: 'Reach 50 sessions at your own pace.',
-    criteria: 'Log 50 completed sessions on distinct credited days with at least one eligible set each, with no time limit.',
+    criteria: 'Log 50 credited sessions on distinct days with at least one eligible set each, with no time limit.',
     xp: 150,
     safetyCondition: 'Exclude pain-flagged sets and skip sessions with no eligible sets left.',
     threshold: 50,

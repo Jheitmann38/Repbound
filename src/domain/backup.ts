@@ -82,7 +82,7 @@ function checkGameFields(p: Record<string, unknown>, errors: string[]): void {
   if (p.checkIns !== undefined) {
     if (!Array.isArray(p.checkIns)) errors.push('profile.checkIns invalid');
     else p.checkIns.forEach((x, i) => {
-      if (!isObj(x) || !isStr(x.id) || !isStr(x.at) || !isStr(x.dateKey) || !/^\d{4}-\d{2}-\d{2}$/.test(x.dateKey) || x.recommended !== 'recovery') errors.push(`profile.checkIns[${i}] invalid`);
+      if (!isObj(x) || !isStr(x.id) || !isStr(x.at) || !isStr(x.dateKey) || !/^\d{4}-\d{2}-\d{2}$/.test(x.dateKey) || x.recommended !== 'recovery' || (x.source !== undefined && x.source !== 'readiness' && x.source !== 'user')) errors.push(`profile.checkIns[${i}] invalid`);
     });
   }
   if (p.weeklyTargetHistory !== undefined && (!Array.isArray(p.weeklyTargetHistory) || p.weeklyTargetHistory.some((h) => !isObj(h) || !isStr(h.fromDateKey) || !isObj(h.target) || !isNum(h.target.min) || !isNum(h.target.max)))) errors.push('profile.weeklyTargetHistory invalid');

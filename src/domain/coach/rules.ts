@@ -2,7 +2,7 @@
 // so history shows exactly which rules produced it. Thresholds are conservative design defaults
 // from the product spec (§6), not medical or universal exercise-science limits.
 
-export const RULES_VERSION = 'coach-1.0.0';
+export const RULES_VERSION = 'coach-1.0.1'; // 1.0.1: weekly target is met at its minimum (note only; prescriptions unchanged)
 
 export const CONFIG = {
   /** Load-jump guardrail: a step is "large" if it exceeds this fraction of the current load… */

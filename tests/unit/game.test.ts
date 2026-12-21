@@ -7,7 +7,7 @@ import type { AppData, EquipmentProfile, Profile, Session, SetRecord } from '../
 import { defaultProfile } from '../../src/domain/defaults.ts';
 import { getExercise } from '../../src/domain/exercises.ts';
 import { makeBackup, parseBackup, serializeBackup } from '../../src/domain/backup.ts';
-import { planSession } from '../../src/domain/coach/index.ts';
+import { planSession, weekStatus } from '../../src/domain/coach/index.ts';
 import { buildLedger, creditedDays, GAME_CONFIG, levelFor, QUESTS, rankFor, targetForWeek, withTargetHistory } from '../../src/domain/game/index.ts';
 import { homeKit } from './fixtures.ts';
 
@@ -44,6 +44,8 @@ function data(sessions: Session[], profile: Partial<Profile> = {}, equipment: Eq
   return { profile: { ...defaultProfile(), ...profile }, sessions, equipment };
 }
 
+/** A weekly target saved with a dated history entry (from before the fixtures), as the app now records it. */
+const tgt = (min: number, max: number, from = '2026-01-01'): Partial<Profile> => ({ weeklyTarget: { min, max }, weeklyTargetHistory: [{ fromDateKey: from, target: { min, max } }] });
 const quest = (l: ReturnType<typeof buildLedger>, id: string) => l.quests.find((q) => q.quest.id === id)!;
 const evt = (l: ReturnType<typeof buildLedger>, id: string) => l.events.find((e) => e.id === id);
 
@@ -58,7 +60,8 @@ test('catalog: the nine approved quests are integrated, unique, within 50–150 
   assert.equal(new Set(QUESTS.map((q) => q.id)).size, 9);
   for (const q of QUESTS) {
     assert.ok(q.xp >= 50 && q.xp <= 150, q.id);
-    if (q.type === 'sessions-milestone') assert.match(q.criteria, new RegExp(`^Log ${q.threshold} completed sessions`));
+    if (q.type === 'sessions-milestone') assert.match(q.criteria, new RegExp(`^Log ${q.threshold} credited sessions`));
+    assert.doesNotMatch(q.criteria, /completed sessions/);
   }
   assert.doesNotThrow(() => buildLedger(data([])));
   const empty = buildLedger(data([]));
@@ -106,7 +109,7 @@ test('every event carries ID, source, timestamp, rule version, amount and eligib
   const heavy = buildLedger(data([sess(day(0), 'db_bench_press', Array.from({ length: 8 }, () => ({ reps: 12, load: 40 })))]));
   assert.equal(light.totalXp, heavy.totalXp);
   for (const e of heavy.events) {
-    assert.ok(e.id && e.sourceId && e.at && e.rulesVersion === 'game-1.0.0' && typeof e.xp === 'number' && typeof e.eligible === 'boolean');
+    assert.ok(e.id && e.sourceId && e.at && e.rulesVersion === 'game-1.1.0' && typeof e.xp === 'number' && typeof e.eligible === 'boolean');
   }
 });
 
@@ -189,8 +192,8 @@ test('milestones: 10/25/50 credited days exactly at the threshold, no time limit
 test('breaks preserve progress: a 3-month gap pauses milestones and the weekly challenge without resetting, and costs no XP', () => {
   const before = [sess(day(0)), sess(day(2)), sess(day(4)), sess(day(6)), sess(day(8))];
   const after = [sess(day(100)), sess(day(102)), sess(day(104)), sess(day(106)), sess(day(108))];
-  const atBreak = buildLedger(data(before, { weeklyTarget: { min: 3, max: 3 } }));
-  const resumed = buildLedger(data([...before, ...after], { weeklyTarget: { min: 3, max: 3 } }));
+  const atBreak = buildLedger(data(before, tgt(3, 3)));
+  const resumed = buildLedger(data([...before, ...after], tgt(3, 3)));
   assert.ok(resumed.totalXp >= atBreak.totalXp);
   for (const e of atBreak.events) assert.deepEqual(evt(resumed, e.id), e, `kept ${e.id}`);
   assert.ok(quest(resumed, 'q-sessions-milestone-10').done);
@@ -202,7 +205,7 @@ test('breaks preserve progress: a 3-month gap pauses milestones and the weekly c
 test('weekly: 100 XP once per week at the flexible minimum, using distinct days; target changes apply forward only', () => {
   // Week 1 (Jan 5): two days, one with two sessions. Week 2: one day.
   const s = [sess(day(0)), sess(day(0), 'goblet_squat', [{ reps: 10, load: 20 }], { hour: 19 }), sess(day(2)), sess(day(7))];
-  const l = buildLedger(data(s, { weeklyTarget: { min: 2, max: 3 } }));
+  const l = buildLedger(data(s, tgt(2, 3)));
   assert.equal(evt(l, 'weekly:2026-01-05')?.xp, GAME_CONFIG.weeklyConsistency);
   assert.equal(evt(l, 'weekly:2026-01-12'), undefined);
   assert.equal(l.events.filter((e) => e.rule === 'weekly').length, 1);
@@ -210,8 +213,10 @@ test('weekly: 100 XP once per week at the flexible minimum, using distinct days;
   const history = [{ fromDateKey: '2026-01-01', target: { min: 2, max: 3 } }, { fromDateKey: day(8), target: { min: 4, max: 4 } }];
   const p: Partial<Profile> = { weeklyTarget: { min: 4, max: 4 }, weeklyTargetHistory: history };
   assert.ok(evt(buildLedger(data(s, p)), 'weekly:2026-01-05'));
-  assert.deepEqual(targetForWeek({ ...defaultProfile(), ...p }, '2026-01-12'), { min: 4, max: 4 });
-  assert.deepEqual(targetForWeek({ ...defaultProfile(), ...p }, '2026-01-05'), { min: 2, max: 3 });
+  // Changed on Tuesday of week 2: the old target holds for that week, the new one from week 3.
+  assert.deepEqual(targetForWeek({ ...defaultProfile(), ...p }, '2026-01-12')?.target, { min: 2, max: 3 });
+  assert.deepEqual(targetForWeek({ ...defaultProfile(), ...p }, '2026-01-19')?.target, { min: 4, max: 4 });
+  assert.deepEqual(targetForWeek({ ...defaultProfile(), ...p }, '2026-01-05')?.target, { min: 2, max: 3 });
   // No target chosen: no weekly XP and the challenge asks for a target rather than inventing one.
   const none = buildLedger(data(s));
   assert.equal(none.events.filter((e) => e.rule === 'weekly').length, 0);
@@ -220,7 +225,7 @@ test('weekly: 100 XP once per week at the flexible minimum, using distinct days;
 });
 
 test('weekly challenge: progress carries across weeks with one day per week and pain-flagged sessions never count', () => {
-  const p = { weeklyTarget: { min: 3, max: 3 } };
+  const p = tgt(3, 3);
   const s = [sess(day(0)), sess(day(8), 'db_bench_press', [{ reps: 10, load: 15, pain: true }]), sess(day(15))];
   const two = buildLedger(data(s, p));
   assert.equal(quest(two, 'q-weekly-challenge').done, false);
@@ -355,15 +360,19 @@ test('creditedDays is deterministic regardless of input order', () => {
 
 test('target history: the first change keeps the old target for past weeks; same-day changes collapse; no change records nothing', () => {
   const p0 = { ...defaultProfile(), weeklyTarget: { min: 2, max: 3 } };
-  const p1 = withTargetHistory(p0, { ...p0, weeklyTarget: { min: 3, max: 3 } }, '2026-02-04');
-  assert.deepEqual(p1.weeklyTargetHistory, [{ fromDateKey: '1970-01-01', target: { min: 2, max: 3 } }, { fromDateKey: '2026-02-04', target: { min: 3, max: 3 } }]);
-  const p2 = withTargetHistory(p1, { ...p1, weeklyTarget: { min: 4, max: 4 } }, '2026-02-04');
+  const p1 = withTargetHistory(p0, { ...p0, weeklyTarget: { min: 3, max: 3 } }, '2027-02-04');
+  assert.deepEqual(p1.weeklyTargetHistory, [{ fromDateKey: '2026-12-20', target: { min: 2, max: 3 } }, { fromDateKey: '2027-02-04', target: { min: 3, max: 3 } }]);
+  const p2 = withTargetHistory(p1, { ...p1, weeklyTarget: { min: 4, max: 4 } }, '2027-02-04');
   assert.equal(p2.weeklyTargetHistory!.length, 2);
   assert.deepEqual(p2.weeklyTargetHistory![1]!.target, { min: 4, max: 4 });
-  assert.equal(withTargetHistory(p2, { ...p2, goals: ['strength'] }, '2026-02-05').weeklyTargetHistory, p2.weeklyTargetHistory);
-  assert.equal(withTargetHistory(p2, { ...p2 }, '2026-02-05').weeklyTargetHistory!.length, 2);
-  assert.deepEqual(targetForWeek(p2, '2026-01-26'), { min: 2, max: 3 });
-  assert.deepEqual(targetForWeek(p2, '2026-02-02'), { min: 4, max: 4 });
+  assert.equal(withTargetHistory(p2, { ...p2, goals: ['strength'] }, '2027-02-05').weeklyTargetHistory, p2.weeklyTargetHistory);
+  assert.equal(withTargetHistory(p2, { ...p2 }, '2027-02-05').weeklyTargetHistory!.length, 2);
+  assert.deepEqual(targetForWeek(p2, '2027-01-25')?.target, { min: 2, max: 3 });
+  assert.deepEqual(targetForWeek(p2, '2027-02-01')?.target, { min: 2, max: 3 }); // changed mid-week: waits
+  assert.deepEqual(targetForWeek(p2, '2027-02-08')?.target, { min: 4, max: 4 });
+  // First-ever target: recorded from today only.
+  const fresh = withTargetHistory(defaultProfile(), { ...defaultProfile(), weeklyTarget: { min: 2, max: 2 } }, '2027-03-03');
+  assert.deepEqual(fresh.weeklyTargetHistory, [{ fromDateKey: '2027-03-03', target: { min: 2, max: 2 } }]);
 });
 
 test('backup v3: game fields round-trip, v2 backups still import, malformed game fields are rejected', () => {
@@ -390,4 +399,83 @@ test('backup v3: game fields round-trip, v2 backups still import, malformed game
   assert.equal(bad((d) => (d.profile.checkIns[0].recommended = 'workout')).ok, false);
   assert.equal(bad((d) => (d.profile.equipmentConfirmation = { at: 'x' })).ok, false);
   assert.equal(bad((d) => (d.profile.weeklyTargetHistory = [{ fromDateKey: '2026-01-01' }])).ok, false);
+});
+
+// ---------------------------------------------------------------- product decisions 2026-12-20 (regressions)
+
+test('decision 3: the flexible target is met at its minimum in both the ledger and the Today/coach week status; no bonus for the max', () => {
+  const s = [sess(day(0)), sess(day(2)), sess(day(4))];
+  const p = { ...defaultProfile(), ...tgt(2, 3) };
+  assert.equal(weekStatus(s.slice(0, 1), p, day(4)).met, false);
+  assert.equal(weekStatus(s.slice(0, 2), p, day(4)).met, true);
+  const two = buildLedger(data(s.slice(0, 2), p));
+  const three = buildLedger(data(s, p));
+  assert.equal(evt(two, 'weekly:2026-01-05')?.dateKey, day(2));
+  assert.equal(three.events.filter((e) => e.rule === 'weekly').length, 1);
+  assert.equal(three.totalXp - two.totalXp, GAME_CONFIG.workoutCompleted); // the 3rd session earns only its own workout XP
+});
+
+test('target changes never manufacture past awards: first target mid-week, lowering mid-week, and legacy targets', () => {
+  // Two sessions Mon + Tue, then the first-ever target (2) is set on Wednesday: that week earns nothing.
+  const s = [sess(day(0)), sess(day(1))];
+  const firstMidWeek: Partial<Profile> = { weeklyTarget: { min: 2, max: 3 }, weeklyTargetHistory: [{ fromDateKey: day(2), target: { min: 2, max: 3 } }] };
+  const a = buildLedger(data(s, firstMidWeek));
+  assert.equal(a.events.filter((e) => e.rule === 'weekly').length, 0);
+  assert.equal(quest(a, 'q-weekly-challenge').done, false);
+  // ...but progress carried: the next credited day completes the one-time quest (dated today, not backdated).
+  const a2 = buildLedger(data([...s, sess(day(3))], firstMidWeek));
+  assert.equal(evt(a2, 'quest:q-weekly-challenge')?.dateKey, day(3));
+  assert.equal(a2.events.filter((e) => e.rule === 'weekly').length, 0); // only 1 day counted since the target was set
+  // Target 3 since January; 2 sessions this week; lowered to 2 on Wednesday → no award this week, normal from next week.
+  const lowered: Partial<Profile> = { weeklyTarget: { min: 2, max: 2 }, weeklyTargetHistory: [{ fromDateKey: '2026-01-01', target: { min: 3, max: 3 } }, { fromDateKey: day(2), target: { min: 2, max: 2 } }] };
+  const b = buildLedger(data([...s, sess(day(7)), sess(day(8))], lowered));
+  assert.equal(evt(b, 'weekly:2026-01-05'), undefined);
+  assert.ok(evt(b, 'weekly:2026-01-12'));
+  // A target saved before history existed only applies from the Phase 2 release date, not to older training.
+  const legacy = buildLedger(data(s, { weeklyTarget: { min: 2, max: 2 } }));
+  assert.equal(legacy.events.filter((e) => e.rule === 'weekly').length, 0);
+  const legacyNow = buildLedger(data([sess('2026-12-21'), sess('2026-12-22')], { weeklyTarget: { min: 2, max: 2 } }));
+  assert.ok(evt(legacyNow, 'weekly:2026-12-21'));
+});
+
+test('decision 4: "Recovery instead" check-ins count like recommended ones; repeated selections and a workout that day never stack', () => {
+  const ci = (id: string, d: string, source?: 'readiness' | 'user', hour = 9) => ({ id, at: `${d}T${String(hour).padStart(2, '0')}:00:00Z`, dateKey: d, timezone: 'UTC', recommended: 'recovery' as const, ...(source ? { source } : {}) });
+  const user = buildLedger(data([], { checkIns: [ci('u1', day(0), 'user'), ci('u2', day(0), 'user', 12), ci('u3', day(0), 'readiness', 15)] }));
+  assert.equal(user.events.filter((e) => e.rule === 'checkin').length, 1);
+  assert.equal(user.totalXp, GAME_CONFIG.recoveryCheckIn + 50);
+  assert.equal(evt(user, 'quest:q-recovery')?.sourceId, 'u1');
+  const clash = buildLedger(data([sess(day(0), 'db_bench_press', [{ reps: 10, load: 15 }], { hour: 18 })], { checkIns: [ci('u1', day(0), 'user')] }));
+  assert.equal(clash.totalXp, GAME_CONFIG.workoutCompleted);
+  assert.equal(quest(clash, 'q-recovery').done, false);
+  // Unknown sources (e.g. a hand-edited backup) are ignored, never rewarded; the backup check rejects them too.
+  const odd = buildLedger(data([], { checkIns: [{ ...ci('x', day(1)), source: 'unwell' as never }] }));
+  assert.equal(odd.totalXp, 0);
+});
+
+test('decision 7: a failed (unfinished) earlier exposure does not calibrate a variant for the clean-form quest', () => {
+  const failedFirst = sess(day(0), 'db_bench_press', [{ reps: 4, load: 15, incomplete: true }]);
+  const clean = (d: string) => sess(d, 'db_bench_press', [{ reps: 10, load: 15, form: 'clean' }]);
+  // Session 2 isn't calibrated (only a failed exposure before it); sessions 3 and 4 are.
+  assert.equal(quest(buildLedger(data([failedFirst, clean(day(2)), clean(day(4))])), 'q-clean-form-repeat').done, false);
+  assert.ok(quest(buildLedger(data([failedFirst, clean(day(2)), clean(day(4)), clean(day(6))])), 'q-clean-form-repeat').done);
+  // An unfinished practice set doesn't calibrate within the session either.
+  const badPractice = sess(day(0), 'db_bench_press', [{ type: 'practice', reps: 3, load: 5, incomplete: true }, { reps: 10, load: 15, form: 'clean' }]);
+  assert.equal(quest(buildLedger(data([badPractice, clean(day(2))])), 'q-clean-form-repeat').done, false);
+});
+
+test('decision 6: timed holds are excluded from the PR quest (no invented reps in reserve); reps PRs still count', () => {
+  const hold = (d: string, seconds: number) => sess(d, 'incline_plank', [{ seconds, form: 'clean', rir: '2-3' }]);
+  assert.equal(quest(buildLedger(data([hold(day(0), 30), hold(day(2), 40)])), 'q-pr-improvement').done, false);
+  const good: SetSpec = { form: 'clean', rir: '1' };
+  assert.ok(quest(buildLedger(data([sess(day(0), 'db_bench_press', [{ reps: 10, load: 15, ...good }]), sess(day(2), 'db_bench_press', [{ reps: 11, load: 15, ...good }])])), 'q-pr-improvement').done);
+});
+
+test('backup: check-in source round-trips; an invalid source is rejected', () => {
+  const app: AppData = { profile: { ...defaultProfile(), checkIns: [{ id: 'c', at: '2026-01-03T09:00:00.000Z', dateKey: '2026-01-03', timezone: 'UTC', recommended: 'recovery', source: 'user' }] }, settings: { id: 'settings', unit: 'lb', theme: 'dark', reduceMotion: false, defaultRestSec: 90 }, equipment: [], sessions: [] };
+  const r = parseBackup(serializeBackup(makeBackup(app, '0.3.0')));
+  assert.ok(r.ok);
+  assert.deepEqual(r.backup.data.profile.checkIns, app.profile.checkIns);
+  const x = JSON.parse(serializeBackup(makeBackup(app, '0.3.0')));
+  x.data.profile.checkIns[0].source = 'unwell';
+  assert.equal(parseBackup(JSON.stringify(x)).ok, false);
 });

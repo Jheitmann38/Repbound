@@ -12,7 +12,10 @@ import { QUESTS, QUEST_CATALOG_VERSION, type QuestDefinition } from './catalog.t
 // - Independent of coaching: this module reads raw history only. The coach never reads it.
 // - Pain-flagged sets, and every set of a movement stopped for pain, never count toward anything.
 
-export const GAME_RULES_VERSION = 'game-1.0.0';
+export const GAME_RULES_VERSION = 'game-1.1.0';
+
+/** Weekly targets didn't exist before Phase 2 shipped; a target saved without history applies from this date. */
+export const LEGACY_TARGET_FROM = '2026-12-20';
 
 /** Proposed XP policy from spec §8. Tunable after testing. */
 export const GAME_CONFIG = {
@@ -134,13 +137,31 @@ export function creditedDays(sessions: Session[]): { days: CreditedDay[]; noElig
   return { days, noEligible: noEligible.sort(chrono) };
 }
 
-/** The weekly target that applied in a given week. Changes apply from the week they were made, never backwards. */
-export function targetForWeek(profile: Profile, weekKey: string): { min: number; max: number } | undefined {
-  const history = [...(profile.weeklyTargetHistory ?? [])].sort((a, b) => a.fromDateKey.localeCompare(b.fromDateKey));
-  if (!history.length) return profile.weeklyTarget;
-  let t = history[0]!.target;
-  for (const h of history) if (weekStartKey(h.fromDateKey) <= weekKey) t = h.target;
+type Target = { min: number; max: number };
+
+function targetHistory(profile: Profile): { fromDateKey: string; target: Target }[] {
+  const h = [...(profile.weeklyTargetHistory ?? [])].sort((a, b) => a.fromDateKey.localeCompare(b.fromDateKey));
+  if (h.length) return h;
+  return profile.weeklyTarget ? [{ fromDateKey: LEGACY_TARGET_FROM, target: profile.weeklyTarget }] : [];
+}
+
+/** The target in effect on a local date: the latest change made on or before it. None before the first target. */
+export function targetOnDay(profile: Profile, dateKey: string): Target | undefined {
+  let t: Target | undefined;
+  for (const h of targetHistory(profile)) if (h.fromDateKey <= dateKey) t = h.target;
   return t;
+}
+
+/**
+ * The target for a week, and the first date that counts toward it. Changes apply forward only:
+ * the target in effect when the week starts holds for the whole week (a mid-week change waits for next week),
+ * and a first-ever target set mid-week counts only the days from when it was set.
+ */
+export function targetForWeek(profile: Profile, weekKey: string): { target: Target; countFrom: string } | undefined {
+  const atStart = targetOnDay(profile, weekKey);
+  if (atStart) return { target: atStart, countFrom: weekKey };
+  const first = targetHistory(profile).find((h) => weekStartKey(h.fromDateKey) === weekKey);
+  return first ? { target: first.target, countFrom: first.fromDateKey } : undefined;
 }
 
 const GOOD_RIR: RirBand[] = ['4+', '2-3', '1'];
@@ -200,8 +221,10 @@ export function buildLedger(data: Pick<AppData, 'profile' | 'sessions' | 'equipm
   for (const d of days) byWeek.set(weekStartKey(d.dateKey), [...(byWeek.get(weekStartKey(d.dateKey)) ?? []), d]);
   for (const [week, list] of byWeek) {
     const t = targetForWeek(profile, week);
-    if (!t || list.length < t.min) continue;
-    const hit = list[t.min - 1]!;
+    if (!t) continue;
+    const counted = list.filter((d) => d.dateKey >= t.countFrom);
+    if (counted.length < t.target.min) continue;
+    const hit = counted[t.target.min - 1]!;
     add({ id: `weekly:${week}`, rule: 'weekly', sourceId: hit.session.id, at: endOf(hit.session), dateKey: hit.dateKey, xp: GAME_CONFIG.weeklyConsistency, eligible: true, reason: 'WEEKLY_TARGET_MET' });
   }
 
@@ -214,7 +237,8 @@ export function buildLedger(data: Pick<AppData, 'profile' | 'sessions' | 'equipm
   // --- recovery check-ins: once per day; a credited workout that day excludes it
   const checkInDays = new Map<string, NonNullable<Profile['checkIns']>[number]>();
   for (const c of [...(profile.checkIns ?? [])].sort((a, b) => a.at.localeCompare(b.at) || a.id.localeCompare(b.id))) {
-    if (c.recommended === 'recovery' && !checkInDays.has(c.dateKey)) checkInDays.set(c.dateKey, c);
+    // Readiness-recommended or user-chosen recovery; one per day however many times it was selected.
+    if (c.recommended === 'recovery' && (c.source === undefined || c.source === 'readiness' || c.source === 'user') && !checkInDays.has(c.dateKey)) checkInDays.set(c.dateKey, c);
   }
   const recoveryDays: { dateKey: string; at: string; id: string }[] = [];
   for (const [dateKey, c] of [...checkInDays.entries()].sort(([a], [b]) => a.localeCompare(b))) {
@@ -251,10 +275,11 @@ export function buildLedger(data: Pick<AppData, 'profile' | 'sessions' | 'equipm
         break;
       }
       case 'weekly-challenge': {
-        // Progress carries across weeks and breaks: credited days are counted in order and never reset.
+        // One-time introductory quest. Progress carries across weeks and breaks: credited days are counted in
+        // order and never reset. It can only complete on a credited day when a target is in effect, never backdated.
         let hit: CreditedDay | undefined;
         days.forEach((d, i) => {
-          const t = targetForWeek(profile, weekStartKey(d.dateKey));
+          const t = targetOnDay(profile, d.dateKey);
           if (!hit && t && i + 1 >= t.min) hit = d;
         });
         if (hit) complete(q, endOf(hit.session), hit.session.id, hit.dateKey);
@@ -268,7 +293,9 @@ export function buildLedger(data: Pick<AppData, 'profile' | 'sessions' | 'equipm
         let best = 0;
         for (const s of sessions.filter(finished).sort(chrono)) {
           const sets = eligibleSets(s);
-          const practiced = new Set(sets.filter((x) => x.set.type === 'practice').map((x) => x.inst.exerciseId));
+          // Valid exposures only: a set the user couldn't finish doesn't calibrate (pain was already excluded).
+          const valid = sets.filter((x) => !x.set.incomplete);
+          const practiced = new Set(valid.filter((x) => x.set.type === 'practice').map((x) => x.inst.exerciseId));
           const clean = new Set(sets.filter((x) => x.set.form === 'clean').map((x) => x.inst.exerciseId));
           for (const id of [...clean].sort()) {
             if (!seen.has(id) && !practiced.has(id)) continue; // not calibrated yet
@@ -278,7 +305,7 @@ export function buildLedger(data: Pick<AppData, 'profile' | 'sessions' | 'equipm
             best = Math.max(best, set.size);
             if (set.size >= 2) complete(q, endOf(s), s.id, s.dateKey);
           }
-          for (const x of sets) seen.add(x.inst.exerciseId);
+          for (const x of valid) seen.add(x.inst.exerciseId);
         }
         if (!questDone.has(q.id)) notes.set(q.id, { current: best, target: 2 });
         break;
@@ -286,7 +313,9 @@ export function buildLedger(data: Pick<AppData, 'profile' | 'sessions' | 'equipm
       case 'pr-improvement': {
         const strict = sessions.filter(finished).map(strictPrView);
         for (const s of [...strict].sort(chrono)) {
-          const prs = newPRs(s, strict).filter((p) => p.kind !== 'max_load'); // never load alone
+          // Never load alone. Timed holds are left out: the effort row asks "reps left", which isn't a valid
+          // effort measure for a hold, and reps in reserve is never invented (product decision 2026-12-20).
+          const prs = newPRs(s, strict).filter((p) => p.kind !== 'max_load' && p.kind !== 'max_seconds');
           if (prs.length) {
             complete(q, endOf(s), s.id, s.dateKey);
             break;
@@ -325,14 +354,14 @@ export function buildLedger(data: Pick<AppData, 'profile' | 'sessions' | 'equipm
 
 /**
  * Records weekly-target changes so past weeks keep the target that applied then (spec §8: targets adapt prospectively).
- * The first change also records the previous target as applying from the start.
+ * The first change also records a previous target saved before history existed, as applying from LEGACY_TARGET_FROM.
  */
 export function withTargetHistory(prev: Profile, next: Profile, todayKey: string): Profile {
   const a = prev.weeklyTarget;
   const b = next.weeklyTarget;
   if (!b || (a && a.min === b.min && a.max === b.max)) return next;
   let history = [...(next.weeklyTargetHistory ?? [])];
-  if (!history.length && a) history.push({ fromDateKey: '1970-01-01', target: { ...a } });
+  if (!history.length && a) history.push({ fromDateKey: LEGACY_TARGET_FROM, target: { ...a } });
   history = history.filter((h) => h.fromDateKey !== todayKey);
   history.push({ fromDateKey: todayKey, target: { ...b } });
   return { ...next, weeklyTargetHistory: history };

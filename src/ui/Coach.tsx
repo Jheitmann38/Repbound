@@ -65,10 +65,13 @@ export function ReadinessSheet({ open, opts, onClose }: { open: boolean; opts: S
   const build = (readiness: Readiness) => {
     const tz = localTimeZone();
     const plan = planSession({ profile: data.profile, equipment, sessions: data.sessions, unit: data.settings.unit, readiness, minutes: opts.minutes, todayKey: dateKey(new Date(), tz), ...(opts.recovery ? { recovery: true } : {}) });
-    // The coach recommended recovery from the check-in (not the user choosing "Recovery instead"): record it once per day.
+    // Recovery check-in: the readiness check recommended recovery, or the user chose "Recovery instead".
+    // Unwell → rest is never recorded. One saved check-in per day, however often it's selected.
     const today = dateKey(new Date(), tz);
-    if (assessReadiness(readiness).tier === 'recovery' && !(data.profile.checkIns ?? []).some((c) => c.dateKey === today)) {
-      void updateProfile((p) => ({ ...p, checkIns: [...(p.checkIns ?? []), { id: uid(), at: nowIso(), dateKey: today, timezone: tz, recommended: 'recovery' }] }));
+    const tier = assessReadiness(readiness).tier;
+    const source = tier === 'recovery' ? 'readiness' : opts.recovery && tier !== 'stop' ? 'user' : undefined;
+    if (source && !(data.profile.checkIns ?? []).some((c) => c.dateKey === today)) {
+      void updateProfile((p) => (p.checkIns ?? []).some((c) => c.dateKey === today) ? p : { ...p, checkIns: [...(p.checkIns ?? []), { id: uid(), at: nowIso(), dateKey: today, timezone: tz, recommended: 'recovery', source }] });
     }
     if (plan.kind === 'rest') return setRestPlan(plan);
     // Replace any older coach draft so only one plan waits at a time.

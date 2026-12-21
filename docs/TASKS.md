@@ -27,14 +27,14 @@
 - [x] Weekly target chosen by the user with experience-based recommendation
 - [x] Tests: Q01–Q14, Q16–Q17, Q20, Q23, Q25–Q26
 
-## Phase 3: Character & progress (in progress)
-- [x] Idempotent XP ledger (§8): derived from raw records, deterministic event IDs (ID, source, timestamp, rule version `game-1.0.0`, amount, eligibility); workout 100 / partial 40 capped at one credited session per day; technique checklist 20 per variant; weekly target 100 per week; recovery check-in 25 per day (excluded by a credited workout that day)
+## Phase 3: Character & progress (part 1 merged; part 2 awaiting approval)
+- [x] Idempotent XP ledger (§8): derived from raw records, deterministic event IDs (ID, source, timestamp, rule version `game-1.1.0`, amount, eligibility); workout 100 / partial 40 capped at one credited session per day; technique checklist 20 per variant; weekly target 100 per week; recovery check-in 25 per day (excluded by a credited workout that day)
 - [x] Levels (floor(XP/500)+1) and ranks Recruit → Ascendant
-- [x] Approved nine-quest catalog integrated (`src/domain/game/catalog.ts`, version `quests-2026-12-20-reviewed`), each awarded once per ID
-- [x] Raw inputs for quests (schema v3, additive): learning checklist, equipment confirmation / "no equipment", "Form felt clean" on the effort row, recovery check-ins when the coach recommends recovery, weekly-target history (changes apply forward)
+- [x] Approved nine-quest catalog integrated (`src/domain/game/catalog.ts`, version `quests-2026-12-20-r2`), each awarded once per ID
+- [x] Raw inputs for quests (schema v3, additive): learning checklist, equipment confirmation / "no equipment", "Form felt clean" on the effort row, recovery check-ins (readiness-recommended or "Recovery instead"), weekly-target history (changes apply forward)
 - [x] Character screen: rank, level, XP bar, quest progress, recent XP; avatar/cosmetics labelled as not built
 - [x] Tests: eligibility, duplicate prevention (rebuild, reorder, restart, edit, re-import, renamed copies), recovery conflicts, milestone thresholds, breaks, PR quest exclusions, coach independence, v3 backup validation; e2e character flow with reload
-- [ ] Product decisions on the open conflicts listed in `STATUS.md` (catalog approval log 2026-12-20)
+- [x] Product decisions applied (`STATUS.md`): credited sessions, minimum target everywhere, user-chosen recovery check-ins, PR quest clarifications (timed holds excluded), calibration from valid exposures only, forward-only target changes; regression tests added; merged to `main`
 - [ ] Achievements metadata, 10 symbolic avatar cosmetic tiers, muscle-group visualization (§8)
 - [ ] Progress dashboard: PRs, consistency, optional body weight/BIA estimates with source labels (§9)
 

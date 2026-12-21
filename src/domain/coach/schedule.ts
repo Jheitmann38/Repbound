@@ -77,7 +77,8 @@ export function weekStatus(sessions: Session[], profile: Profile, todayKey: stri
     weekKey,
     done: days.size,
     ...(profile.weeklyTarget ? { target: profile.weeklyTarget } : {}),
-    met: !!profile.weeklyTarget && days.size >= profile.weeklyTarget.max,
+    // Flexible target: the minimum meets it (product decision 2026-12-20). A session up to the max is still within plan.
+    met: !!profile.weeklyTarget && days.size >= profile.weeklyTarget.min,
     ...(lastDateKey ? { lastDateKey } : {}),
     ...(daysSinceLast !== undefined ? { daysSinceLast } : {}),
     trainedYesterday: daysSinceLast === 1,
