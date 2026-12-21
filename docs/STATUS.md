@@ -1,8 +1,11 @@
 # Status
 
-**Current version:** 0.3.0-alpha.3 live (`main` @ `34963de`, gh-pages `88750ad`, build `5fe1065e4700`) · **Branch `relay-dev`:** Phase 3 Part 2A approved (eac5199); Part 2B approved (9cd2acb); Progress dashboard built, rep-band records added (relay 029), awaiting product QA (not merged, not deployed) · **Phase:** 3 in progress · **Updated:** 2026-12-21
+**Release:** 0.3.0-alpha.4 — Phase 3 approved at d5a965d. Owner authorized publication after backup. Verify the live version and build after publishing.
 
 ## Resume here
+- Phase 3 passed Windows Edge QA (135 unit, 23 browser). Next is the Phase 4 acceptance audit, accessibility checks, iPhone update and restore verification, and release notes.
+
+## Earlier development notes
 - **Relay:** ChatGPT (product/QA), Claude (engineering) and Grok (review) coordinate through numbered files; see `RELAY.md` in the owner's relay folder. Code work happens on `relay-dev`; only the owner approves merging to `main`.
 - **Phase 3 Part 2A** (achievements + skill tree) approved by product QA at `eac5199` (relay 020).
 - **Phase 3 Part 2B** (avatar, gear tiers, muscle-group effort) built on `relay-dev`. Functionality passed product QA at `76ff385` (relay 022); per the owner (relay 023) ChatGPT will supply the artwork; Claude integrates it. Integration constraints sent in relay 024; ChatGPT's 15 SVG layers integrated per relay 025 (see below), awaiting visual QA. Next: QA result → fixes if any → owner approval to merge/deploy. Version stays 0.3.0-alpha.3 on the branch; bump it when the deploy is approved.
