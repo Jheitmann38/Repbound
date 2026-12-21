@@ -1,11 +1,11 @@
 # Status
 
-**Current version:** 0.3.0-alpha.2 (on `main`, not deployed) · **Phase:** 3 in progress (part 1 merged: XP ledger + quests) · **Updated:** 2026-12-20
+**Current version:** 0.3.0-alpha.2 (deployed to GitHub Pages 2026-12-20) · **Phase:** 3 in progress (part 1 merged: XP ledger + quests) · **Updated:** 2026-12-20
 
 ## Resume here
-- Phase 3, part 1 is merged to `main` with product approval (2026-12-20): idempotent XP ledger, levels/ranks, the nine-quest catalog (r2), quest inputs and the Character screen. **Not deployed to GitHub Pages yet** (separate step, see `DEPLOY.md`).
+- Phase 3, part 1 is merged to `main` with product approval and **deployed** (owner-approved, 2026-12-20, gh-pages `2971a72`, build `0b9f2439fb0c`). Verified live: `version.json` and `sw.js` cache name show the new build; app loads, onboarding skip → Today → Character screen with nine quests.
+- **Owner to check on the iPhone:** the installed app (0.2.0) should show **"Update now"**; tap it, confirm Settings/Character show 0.3.0-alpha.2 and existing history is intact. This is the first update past 0.2.0, so it's the real test of the update path (Q19).
 - Phase 3, part 2 (achievements metadata, avatar cosmetic tiers §8, Progress dashboard §9) is **not started**: wait for product approval.
-- Live app (still 0.2.0): https://jheitmann38.github.io/Repbound/ (gh-pages branch).
 - Live app: https://jheitmann38.github.io/Repbound/ (gh-pages branch). Installed phones get an "Update now" banner (hidden during a workout).
 - Owner to check on a real iPhone: the Phase 2 beta steps in `TESTING.md` (check-in → plan → guided workout → effort → finish → Next time).
 
@@ -69,6 +69,7 @@
 - Real iPhone: Phase 1 checks passed (owner, 2026-12-20). **Phase 2 not yet checked on device.**
 
 ## Known gaps / limitations
+- Deploy build of 0.3.0-alpha.2 ran unit 83/83, build, privacy audit and e2e 12/12; `tsc` typecheck was not re-run in that session (no React type packages offline). Source is identical to the commit that passed strict typecheck.
 - No lockfile and no ESLint yet (no npm registry access in the build sandbox; see ADR-8). `npm run check` has no lint step.
 - Exercise instructions are unreviewed drafts; no images or videos.
 - Coach thresholds are conservative design defaults, not validated personal prescriptions.
@@ -78,7 +79,7 @@
 - Import is replace-only (no merge) by design for V1.
 
 ## Changelog
-### 0.3.0-alpha.2 (2026-12-20, main, not deployed)
+### 0.3.0-alpha.2 (2026-12-20, deployed)
 - Product decisions applied: credited-session wording, minimum target everywhere, "Recovery instead" check-ins, timed holds out of the PR quest, unfinished exposures don't calibrate, forward-only target changes.
 ### 0.3.0-alpha.1 (2026-12-20, branch only)
 - Phase 3 part 1: idempotent XP ledger, levels and ranks, approved nine-quest catalog, Character screen, learning checklist, equipment confirmation, "Form felt clean", recovery check-ins. Schema v3 (additive); v1/v2 backups still import.
