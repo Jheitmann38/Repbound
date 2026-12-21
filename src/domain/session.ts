@@ -166,9 +166,15 @@ export function startRest(s: Session, durationSec: number, exerciseInstanceId?: 
   return touch({ ...s, restTimer: { endsAt: now + durationSec * 1000, durationSec, ...(exerciseInstanceId ? { exerciseInstanceId } : {}) } });
 }
 
-export function adjustRest(s: Session, deltaSec: number): Session {
+/**
+ * +/- rest from the absolute end time (Q17). F-05: adding time to a rest that already ended counts from now,
+ * so "+15" after "Rest done" gives 15 s more; subtracting never moves the end before now.
+ */
+export function adjustRest(s: Session, deltaSec: number, now = Date.now()): Session {
   if (!s.restTimer) return s;
-  return touch({ ...s, restTimer: { ...s.restTimer, endsAt: s.restTimer.endsAt + deltaSec * 1000, durationSec: Math.max(0, s.restTimer.durationSec + deltaSec) } });
+  const base = deltaSec > 0 ? Math.max(s.restTimer.endsAt, now) : s.restTimer.endsAt;
+  const endsAt = Math.max(now, base + deltaSec * 1000);
+  return touch({ ...s, restTimer: { ...s.restTimer, endsAt, durationSec: Math.max(0, s.restTimer.durationSec + deltaSec) } });
 }
 
 export function clearRest(s: Session): Session {

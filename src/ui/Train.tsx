@@ -173,6 +173,7 @@ function useNow(active: boolean): number {
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
     if (!active) return;
+    setNow(Date.now()); // F-05: refresh as soon as a timer starts, not on the next tick
     const t = setInterval(() => setNow(Date.now()), 250);
     const vis = () => setNow(Date.now());
     document.addEventListener('visibilitychange', vis);
@@ -181,7 +182,9 @@ function useNow(active: boolean): number {
       document.removeEventListener('visibilitychange', vis);
     };
   }, [active]);
-  return now;
+  // F-05: never render with a clock older than this render (a timer started minutes after mount would
+  // otherwise flash an inflated remaining time for one frame).
+  return active ? Math.max(now, Date.now()) : now;
 }
 
 function Logger({ session }: { session: Session }) {
@@ -331,9 +334,10 @@ function ExerciseCard({ ctx, inst, onPain }: { ctx: LogCtx; inst: ExerciseInstan
           <Icon name="alert" size={16} /> Stopped for pain. No further sets today.
         </p>
       )}
-      <div className="sets" role="table" aria-label={`${def.name} sets`}>
+      {/* F-07: a list of sets (each with its own labelled controls), not a table with cell-less rows. */}
+      <div className="sets" role="list" aria-label={`${def.name} sets`}>
         {inst.sets.map((set, i) => (
-          <div key={set.id}>
+          <div key={set.id} role="listitem">
             <SetRow ctx={ctx} index={i} def={def} inst={inst} set={set} />
             {effortTargets(inst).includes(set.id) && <EffortRow session={session} inst={inst} set={set} save={save} unit={unit} />}
           </div>
@@ -372,7 +376,7 @@ function SetRow({ ctx, def, inst, set, index }: { ctx: LogCtx; def: ExerciseDefi
   // F-11: after a pain stop the logged sets are read-only history for this session (Q06).
   const locked = !!inst.painStopped;
   return (
-    <div className={`set-row ${set.completed ? 'done' : ''}`} role="row">
+    <div className={`set-row ${set.completed ? 'done' : ''}`}>
       <button className={`set-type t-${set.type}`} onClick={cycleType} aria-label={`Set ${n}${set.side ? ' ' + set.side : ''}, type ${set.type}. Tap to change`} disabled={inst.painStopped}>
         {set.type === 'working' ? n : set.type === 'warmup' ? 'W' : 'P'}
         {set.side && <small>{set.side === 'left' ? 'L' : set.side === 'right' ? 'R' : 'B'}</small>}

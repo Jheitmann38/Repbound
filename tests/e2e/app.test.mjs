@@ -60,6 +60,7 @@ const probeScreen = async (label) => {
   assert.deepEqual(p.contrast, [], `${label}: contrast`);
   assert.deepEqual(p.targets, [], `${label}: targets below 24 px`);
   assert.deepEqual(p.small44, [], `${label}: targets below 44 px`);
+  assert.deepEqual(p.structure, [], `${label}: invalid ARIA table/list structure (F-07)`);
 };
 
 test('first run: onboarding with equipment, autosaved', async () => {
@@ -996,6 +997,7 @@ test('accessibility probe: names, contrast, targets, focus, lang, overflow; 320/
     assert.deepEqual(r.unnamed, [], `${at}: controls without an accessible name`);
     assert.deepEqual(r.contrast, [], `${at}: text below WCAG AA contrast`);
     assert.deepEqual(r.targets, [], `${at}: targets below 24×24 px (WCAG 2.5.8)`);
+    assert.deepEqual(r.structure, [], `${at}: invalid ARIA table/list structure (F-07)`);
     assert.deepEqual(r.small44, [], `${at}: targets below 44×44 CSS px (relay 034 goal; exceptions in docs/QA-AUDIT.md)`);
     assert.deepEqual(r.focus.missing, [], `${at}: focus without a visible indicator`);
     if (r.focus.count !== null) assert.ok(r.focus.count > 3, `${at}: keyboard focus reached controls`);
@@ -1018,6 +1020,24 @@ test('light theme, 320px width, no overflow (Q21 partial)', async () => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole('navigation').getByRole('link', { name: 'Today', exact: true }).click();
   await shot('10-today-dark');
+});
+
+test('delete all data: disabled until DELETE is typed; backup offered inside the confirmation (F-12, §10)', async () => {
+  await page.getByRole('navigation').getByRole('link', { name: 'Settings', exact: true }).click();
+  await page.getByRole('button', { name: 'Delete all data…' }).click();
+  const sheet = page.getByRole('dialog', { name: 'Delete everything?' });
+  const del = sheet.getByRole('button', { name: 'Delete everything' });
+  assert.equal(await del.isDisabled(), true, 'disabled before typing');
+  await sheet.getByText("The delete button turns on once you've typed DELETE.").waitFor();
+  const [download] = await Promise.all([page.waitForEvent('download'), sheet.getByRole('button', { name: 'Export backup first' }).click()]);
+  assert.equal(JSON.parse(readFileSync(await download.path(), 'utf8')).format, 'repbound-backup');
+  await sheet.getByText('Backup downloaded.').waitFor();
+  await sheet.getByLabel('Type DELETE to confirm').fill('delet');
+  assert.equal(await del.isDisabled(), true);
+  await sheet.getByLabel('Type DELETE to confirm').fill('delete');
+  assert.equal(await del.isDisabled(), false, 'enabled once typed (case-insensitive)');
+  await sheet.getByRole('button', { name: 'Cancel' }).click(); // nothing deleted: later tests keep their data
+  await page.getByRole('button', { name: 'Delete all data…' }).waitFor();
 });
 
 test('no request ever leaves the local origin (Q22)', () => {

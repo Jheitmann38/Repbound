@@ -145,6 +145,8 @@ export function Confirm(props: {
   body: ReactNode;
   confirmLabel: string;
   danger?: boolean;
+  /** Keep the confirm button visibly disabled until the user has done what the body asks (F-12). */
+  confirmDisabled?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
 }) {
@@ -156,7 +158,7 @@ export function Confirm(props: {
           <button className="btn ghost" onClick={props.onCancel}>
             Cancel
           </button>
-          <button className={`btn ${props.danger ? 'danger' : 'primary'}`} onClick={props.onConfirm}>
+          <button className={`btn ${props.danger ? 'danger' : 'primary'}`} onClick={props.onConfirm} disabled={props.confirmDisabled}>
             {props.confirmLabel}
           </button>
         </div>

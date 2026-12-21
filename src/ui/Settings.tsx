@@ -203,6 +203,19 @@ async function deliverFile(text: string, name: string): Promise<'shared' | 'down
   return 'downloaded';
 }
 
+/** Export the current data as a backup file (download or share sheet). Shared by the backup card and Delete all data (F-12). */
+function useExportBackup(setMsg: (m: string) => void) {
+  const { data, updateSettings } = useStore();
+  return async () => {
+    const at = new Date();
+    const backup = makeBackup({ ...data, settings: { ...data.settings, lastExportAt: at.toISOString() } }, APP_VERSION, at);
+    const r = await deliverFile(serializeBackup(backup), backupFileName(at));
+    if (r === 'cancelled') return setMsg('Export cancelled.');
+    await updateSettings({ lastExportAt: at.toISOString() });
+    setMsg(r === 'shared' ? 'Backup shared. Choose “Save to Files” to keep it.' : 'Backup downloaded.');
+  };
+}
+
 function BackupCard() {
   const { data, updateSettings, replaceAll } = useStore();
   const fileRef = useRef<HTMLInputElement>(null);
@@ -217,14 +230,7 @@ function BackupCard() {
     });
   }, []);
 
-  const doExport = async () => {
-    const at = new Date();
-    const backup = makeBackup({ ...data, settings: { ...data.settings, lastExportAt: at.toISOString() } }, APP_VERSION, at);
-    const r = await deliverFile(serializeBackup(backup), backupFileName(at));
-    if (r === 'cancelled') return setMsg('Export cancelled.');
-    await updateSettings({ lastExportAt: at.toISOString() });
-    setMsg(r === 'shared' ? 'Backup shared. Choose “Save to Files” to keep it.' : 'Backup downloaded.');
-  };
+  const doExport = useExportBackup(setMsg);
 
   const onFile = async (f: File | undefined) => {
     setMsg(null);
@@ -324,6 +330,9 @@ function DangerZone() {
   const { clearAll } = useStore();
   const [step, setStep] = useState<0 | 1>(0);
   const [typed, setTyped] = useState('');
+  const [exportMsg, setExportMsg] = useState<string | null>(null);
+  const doExport = useExportBackup(setExportMsg);
+  const confirmed = typed.trim().toUpperCase() === 'DELETE';
   return (
     <Card className="danger-card">
       <h2>Delete all data</h2>
@@ -336,12 +345,14 @@ function DangerZone() {
         title="Delete everything?"
         danger
         confirmLabel="Delete everything"
+        confirmDisabled={!confirmed}
         onCancel={() => {
           setStep(0);
           setTyped('');
+          setExportMsg(null);
         }}
         onConfirm={async () => {
-          if (typed.trim().toUpperCase() !== 'DELETE') return;
+          if (!confirmed) return;
           await clearAll();
           setStep(0);
           setTyped('');
@@ -349,8 +360,16 @@ function DangerZone() {
         }}
         body={
           <>
-            <p>Export a backup first if you might want this data again. Type DELETE to confirm.</p>
-            <input className="text" aria-label="Type DELETE to confirm" value={typed} onChange={(e) => setTyped(e.target.value)} />
+            <p>Export a backup first if you might want this data again.</p>
+            <button className="btn ghost" onClick={() => void doExport()}>
+              Export backup first
+            </button>
+            {exportMsg && <p className="hint" role="status">{exportMsg}</p>}
+            <label className="field">
+              <span>Type DELETE to confirm</span>
+              <input className="text" aria-label="Type DELETE to confirm" aria-describedby="delete-hint" value={typed} onChange={(e) => setTyped(e.target.value)} />
+            </label>
+            {!confirmed && <p className="hint" id="delete-hint">The delete button turns on once you've typed DELETE.</p>}
           </>
         }
       />

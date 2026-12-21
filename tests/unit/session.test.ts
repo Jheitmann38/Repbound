@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { restRemainingSec } from '../../src/domain/util.ts';
 import * as S from '../../src/domain/session.ts';
 import type { Session } from '../../src/domain/types.ts';
 
@@ -95,10 +96,26 @@ test('rest timer stores absolute end and can be adjusted or cleared', () => {
   let s = started('db_curl');
   s = S.startRest(s, 90, undefined, 1000);
   assert.equal(s.restTimer!.endsAt, 91_000);
-  s = S.adjustRest(s, 15);
+  s = S.adjustRest(s, 15, 1000);
   assert.equal(s.restTimer!.endsAt, 106_000);
   s = S.clearRest(s);
   assert.equal(s.restTimer, null);
+});
+
+test('F-05: +15 after the rest ended counts from now; -15 never ends before now', () => {
+  let s = started('db_curl');
+  s = S.startRest(s, 60, undefined, 0); // ends at 60 s
+  const later = 120_000; // "Rest done" 60 s ago
+  assert.equal(restRemainingSec(s.restTimer!.endsAt, later), 0);
+  const plus = S.adjustRest(s, 15, later);
+  assert.equal(restRemainingSec(plus.restTimer!.endsAt, later), 15);
+  // While running, +15 extends the end time as before.
+  const running = S.adjustRest(s, 15, 30_000);
+  assert.equal(running.restTimer!.endsAt, 75_000);
+  // -15 near the end stops at now (0 left), never in the past.
+  const minus = S.adjustRest(s, -15, 50_000);
+  assert.equal(minus.restTimer!.endsAt, 50_000);
+  assert.equal(restRemainingSec(minus.restTimer!.endsAt, 50_000), 0);
 });
 
 test('previous performance: same exercise ID only, excludes warm-ups and incomplete sets', () => {

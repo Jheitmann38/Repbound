@@ -90,7 +90,22 @@ export function pageProbe() {
     if (box.width < 24 || box.height < 24) targets.push(`${label(el)} ${Math.round(box.width)}×${Math.round(box.height)}`);
     else if (box.width < 44 || box.height < 44) small44.push(`${label(el)} ${Math.round(box.width)}×${Math.round(box.height)}`);
   }
-  return { lang: document.documentElement.lang, h1: document.querySelectorAll('h1').length, contrast, targets, small44 };
+  // ARIA structure (F-07): rows only inside a table/grid and holding cells; list items only inside a list;
+  // a table/list has the right children.
+  const structure = [];
+  const roleOf = (el) => el.getAttribute('role') || ({ UL: 'list', OL: 'list', LI: 'listitem', TABLE: 'table', TR: 'row', TD: 'cell', TH: 'columnheader' })[el.tagName] || '';
+  for (const el of document.querySelectorAll('[role=row],[role=table],[role=grid],[role=listitem],[role=list]')) {
+    if (!visible(el)) continue;
+    const r = roleOf(el);
+    if (r === 'row') {
+      if (!el.closest('[role=table],[role=grid],[role=treegrid],table')) structure.push(`row outside a table: ${label(el)}`);
+      if (![...el.children].some((c) => ['cell', 'gridcell', 'columnheader', 'rowheader'].includes(roleOf(c)))) structure.push(`row without cells: ${label(el)}`);
+    }
+    if ((r === 'table' || r === 'grid') && [...el.children].some((c) => !['row', 'rowgroup', 'caption'].includes(roleOf(c)))) structure.push(`${r} with non-row children: ${label(el)}`);
+    if (r === 'list' && el.getAttribute('role') === 'list' && [...el.children].some((c) => roleOf(c) !== 'listitem')) structure.push(`list with non-item children: ${label(el)}`);
+    if (r === 'listitem' && el.getAttribute('role') === 'listitem' && !['list'].includes(roleOf(el.parentElement))) structure.push(`listitem outside a list: ${label(el)}`);
+  }
+  return { lang: document.documentElement.lang, h1: document.querySelectorAll('h1').length, contrast, targets, small44, structure };
 }
 
 /** Tab through the page; every element that takes keyboard focus must show a visible focus indicator. */
