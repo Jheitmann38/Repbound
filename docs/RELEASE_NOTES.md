@@ -3,6 +3,12 @@
 App: https://jheitmann38.github.io/Repbound/ · Everything you enter stays on your device. There is no account and no server copy, so keep a backup (Settings → Export backup).
 
 ## Unreleased (`relay-dev`, not live)
+- **Safer restore.** A damaged or incomplete backup file is refused before anything changes, with the reason shown.
+- **Only real work counts.** A set needs at least 1 rep or 1 second to be logged. A workout you stop and don't save ("abandoned") no longer changes your next weights. Old workouts with 0-rep sets keep their history but those sets don't count.
+- **Pain safety.** If you report pain in an area, today's plan leaves out moves that work it even as a helper muscle. After you stop a movement for pain, its logged sets can't be edited or undone in that workout. Adding an exercise you reported pain with shows a warning and pain-free options; exercises your equipment can't support are never offered.
+- **Coach fixes.** Weights logged in kg on lb dumbbells (or the reverse) step to the next real dumbbell. At the top of the rep range with your heaviest weight, the coach says so instead of asking for 0 more reps. "No change lately" only appears after three complete, comparable sessions.
+- **Rest timer.** +15 after "Rest done" adds 15 seconds.
+- **Delete all data** stays off until you type DELETE, and offers "Export backup first" in the same sheet.
 - **Form check (optional).** After your last set of a movement you can mark Form: Clean, Broke down or Not reported. The coach only suggests a heavier weight (or a harder setup or band) after you mark Clean and had reps to spare. "Broke down" keeps the same setup next time; twice in a row steps back. Sets where form broke down don't count as records.
 - Bigger touch targets: small buttons and choices are now at least 44 px.
 - Backups from this version can't be imported into 0.3.0-alpha.4 or older.
