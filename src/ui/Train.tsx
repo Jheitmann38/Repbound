@@ -261,11 +261,8 @@ function Logger({ session }: { session: Session }) {
         </div>
       )}
       <RestBar session={session} save={save} />
-      {toast && (
-        <div className="toast" role="status">
-          {toast}
-        </div>
-      )}
+      {/* The live region is always present: screen readers only announce changes inside one they already know. */}
+      <div role="status">{toast && <div className="toast">{toast}</div>}</div>
       <ExercisePicker
         open={picking}
         onClose={() => setPicking(false)}
@@ -455,8 +452,11 @@ function RestBar({ session, save }: { session: Session; save: (s: Session) => vo
   const timer = session.restTimer;
   const now = useNow(!!timer);
   const [buzzed, setBuzzed] = useState<number | null>(null);
-  if (!timer) return null;
-  const left = restRemainingSec(timer.endsAt, now);
+  const left = timer ? restRemainingSec(timer.endsAt, now) : 0;
+  const over = !!timer && left === 0;
+  // Announced once when the rest ends; the countdown itself is never read out every second.
+  const announce = <span className="sr-only" role="status">{over ? 'Rest is over.' : ''}</span>;
+  if (!timer) return announce;
   if (left === 0 && buzzed !== timer.endsAt) {
     setBuzzed(timer.endsAt);
     try {
@@ -466,9 +466,11 @@ function RestBar({ session, save }: { session: Session; save: (s: Session) => vo
     }
   }
   return (
+    <>
+    {announce}
     <div className={`rest-bar ${left === 0 ? 'over' : ''}`} role="timer" aria-live="off" aria-label="Rest timer">
       <Icon name="timer" />
-      <span className="rest-time" aria-live={left === 0 ? 'polite' : 'off'}>
+      <span className="rest-time">
         {left === 0 ? 'Rest done' : fmtClock(left)}
       </span>
       <button className="btn ghost sm" onClick={() => save(S.adjustRest(session, -15))} aria-label="Subtract 15 seconds" disabled={left === 0}>
@@ -481,6 +483,7 @@ function RestBar({ session, save }: { session: Session; save: (s: Session) => vo
         {left === 0 ? 'Dismiss' : 'Skip'}
       </button>
     </div>
+    </>
   );
 }
 

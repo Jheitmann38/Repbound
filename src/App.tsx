@@ -22,7 +22,7 @@ const TABS = [
 ] as const;
 
 export function App() {
-  const { status, error, data, saveError, clearSaveError } = useStore();
+  const { status, error, data, saveError, clearSaveError, retrySaves, savedNotice } = useStore();
   const route = useRoute();
   const update = useUpdate();
   const inSession = !!S.activeSession(data.sessions);
@@ -95,12 +95,18 @@ export function App() {
       )}
       {saveError && (
         <div className="banner error" role="alert">
-          <span>{saveError}</span>
+          <span key={saveError.seq}>{saveError.text}</span>
+          <button className="btn primary sm" onClick={() => void retrySaves()}>
+            Try again
+          </button>
           <button className="btn ghost sm" onClick={clearSaveError}>
-            OK
+            Hide
           </button>
         </div>
       )}
+      <div role="status" className={savedNotice ? 'banner' : 'sr-only'}>
+        {savedNotice ? 'Saved. Your last change is stored on this device.' : ''}
+      </div>
       {screen}
       <nav className="tabbar" aria-label="Main">
         {TABS.map((t) => (

@@ -77,10 +77,9 @@ export function ReadinessSheet({ open, opts, onClose }: { open: boolean; opts: S
     // Replace any older coach draft so only one plan waits at a time.
     const old = data.sessions.filter((s) => s.status === 'draft');
     const draft = planToSession(plan, { timeZone: tz, readiness, ...(equipment ? { equipmentProfileId: equipment.id } : {}) });
-    void (async () => {
-      for (const o of old) await deleteSession(o.id);
-      await saveSession(draft);
-    })();
+    // Saves run in order in the store's queue. Not awaited one by one: a failed delete must not drop the new plan.
+    for (const o of old) void deleteSession(o.id);
+    void saveSession(draft);
     if (data.profile.sessionMinutes !== opts.minutes) void updateProfile((p) => ({ ...p, sessionMinutes: opts.minutes }));
     reset();
     onClose();

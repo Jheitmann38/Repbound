@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { MAX_VALUE } from '../domain/util.ts';
 
 // ---------- Routing (hash-based: works on any static base path and survives reloads) ----------
@@ -85,7 +85,7 @@ export function Screen({ title, back, actions, children }: { title: string; back
             <Icon name="back" />
           </button>
         )}
-        <h1 id="screen-title">{title}</h1>
+        <h1 id="screen-title" tabIndex={-1}>{title}</h1>
         <div className="head-actions">{actions}</div>
       </header>
       {children}
@@ -103,18 +103,68 @@ export function Card({ children, className = '', ...rest }: { children: ReactNod
 
 // ---------- Bottom sheet / dialog ----------
 
+const FOCUSABLE = 'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), summary, [tabindex]:not([tabindex="-1"])';
+
+/**
+ * Modal sheet on the native <dialog>, which makes the page behind it inert and handles Escape. Added here:
+ * Tab wraps inside, focus stays inside when the content changes, and closing always returns focus to the opener,
+ * including when the caller removes the sheet without closing it first.
+ */
 export function Sheet({ open, onClose, title, children }: { open: boolean; onClose: () => void; title: string; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const opener = useRef<Element | null>(null);
   useEffect(() => {
     const d = ref.current;
     if (!d) return;
-    if (open && !d.open) d.showModal();
-    if (!open && d.open) d.close();
+    if (open && !d.open) {
+      opener.current = document.activeElement;
+      d.showModal();
+    }
+    if (!open && d.open) {
+      d.close(); // the browser returns focus to the opener
+      refocus();
+    }
   }, [open]);
+  // Content swapped under the focused control (e.g. "Remove this entry"): keep focus in the sheet.
+  useEffect(() => {
+    const d = ref.current;
+    if (d?.open && !d.contains(document.activeElement)) d.focus();
+  });
+  // Runs before the element leaves the page, so the browser can still restore focus.
+  useLayoutEffect(() => {
+    const d = ref.current;
+    return () => {
+      if (!d?.open) return;
+      d.close();
+      refocus();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  /** The opener can disappear with the action (deleted entry, swapped movement): use the screen title instead. */
+  const refocus = () =>
+    requestAnimationFrame(() => {
+      const o = opener.current;
+      if (o && o !== document.body && !o.isConnected && document.activeElement === document.body) document.getElementById('screen-title')?.focus({ preventScroll: true });
+    });
+  const wrapTab = (e: React.KeyboardEvent) => {
+    const d = ref.current;
+    if (e.key !== 'Tab' || !d) return;
+    const items = [...d.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((x) => x.getClientRects().length > 0);
+    const first = items[0];
+    const last = items[items.length - 1];
+    const now = document.activeElement;
+    if (!first || !last) return e.preventDefault();
+    if (e.shiftKey ? now === first || now === d : now === last) {
+      e.preventDefault();
+      (e.shiftKey ? last : first).focus();
+    }
+  };
   return (
     <dialog
       ref={ref}
       className="sheet"
+      tabIndex={-1}
+      onKeyDown={wrapTab}
       aria-label={title}
       onClose={onClose}
       onCancel={(e) => {

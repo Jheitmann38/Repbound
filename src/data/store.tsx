@@ -14,8 +14,12 @@ interface Store {
   status: Status;
   error?: string;
   data: AppData;
-  saveError: string | null;
+  saveError: SaveError | null;
   clearSaveError(): void;
+  /** Writes every record whose last save failed, as it is in memory now. Resolves true when all are stored. */
+  retrySaves(): Promise<boolean>;
+  /** True for a moment after a retry stored everything. */
+  savedNotice: boolean;
   updateProfile(fn: (p: Profile) => Profile): Promise<void>;
   updateSettings(patch: Partial<Settings>): Promise<void>;
   saveEquipment(e: EquipmentProfile): Promise<void>;
@@ -29,6 +33,21 @@ interface Store {
   clearAll(): Promise<void>;
 }
 
+export interface SaveError {
+  text: string;
+  /** Changes with every failure, so the same message is announced again. */
+  seq: number;
+}
+
+/** A record that can be saved again on its own. Bulk actions (restore, delete all) are repeated by the user instead. */
+type SaveKey = 'profile' | 'settings' | 'equipment' | 'measurements' | `equipment-delete:${string}` | `session:${string}`;
+
+const isQuota = (e: unknown) => (e as { name?: unknown } | null)?.name === 'QuotaExceededError';
+const saveErrorText = (e: unknown) =>
+  isQuota(e)
+    ? 'Not saved: storage is full. Keep the app open, export a backup, free some space, then try again.'
+    : "Not saved: your last change couldn't be stored. Keep the app open and try again. If it continues, export a backup.";
+
 const Ctx = createContext<Store | null>(null);
 
 export function useStore(): Store {
@@ -41,20 +60,55 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<Status>('loading');
   const [error, setError] = useState<string>();
   const [data, setData] = useState<AppData>(emptyAppData);
-  const [saveError, setSaveError] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<SaveError | null>(null);
+  const [savedNotice, setSavedNotice] = useState(false);
   const dataRef = useRef(data);
   dataRef.current = data;
   // Writes run strictly in order so a later edit can never be overwritten by an earlier one.
   const queue = useRef<Promise<unknown>>(Promise.resolve());
 
-  const enqueue = useCallback((fn: () => Promise<void>) => {
-    const p = queue.current.then(fn).catch((e: unknown) => {
-      setSaveError(e instanceof Error && e.name === 'QuotaExceededError' ? 'Storage is full. Export a backup and free space.' : 'Could not save the last change on this device. Try again; export a backup if this continues.');
-      throw e;
-    });
+  // Records whose latest save failed. Memory still has the change; storage has the previous version.
+  const unsaved = useRef(new Set<SaveKey>());
+
+  const enqueue = useCallback((fn: () => Promise<void>, key?: SaveKey) => {
+    const p = queue.current.then(fn).then(
+      () => {
+        // A later save of the same record includes the earlier change, so nothing is left to retry.
+        if (key && unsaved.current.delete(key) && unsaved.current.size === 0) setSaveError(null);
+      },
+      (e: unknown) => {
+        if (key) {
+          unsaved.current.add(key);
+          setSavedNotice(false);
+          setSaveError((prev) => ({ text: saveErrorText(e), seq: (prev?.seq ?? 0) + 1 }));
+        }
+        throw e;
+      },
+    );
     queue.current = p.catch(() => undefined);
     return trackWrite(p);
   }, []);
+
+  /** Saves one record from memory, read when the write runs, so a retry can never bring back an older version. */
+  const sync = useCallback((key: SaveKey) => {
+    const now = () => dataRef.current;
+    return enqueue(() => {
+      if (key === 'profile') return db.saveProfile(now().profile);
+      if (key === 'settings') return db.saveSettings(now().settings);
+      if (key === 'equipment') return db.saveEquipmentMany(now().equipment);
+      if (key === 'measurements') return db.saveMeasurements(now().measurements);
+      const id = key.slice(key.indexOf(':') + 1);
+      if (key.startsWith('equipment-delete:')) return db.saveEquipmentMany(now().equipment, id);
+      const s = now().sessions.find((x) => x.id === id);
+      return s ? db.saveSession(s) : db.deleteSession(id);
+    }, key);
+  }, [enqueue]);
+
+  useEffect(() => {
+    if (!savedNotice) return;
+    const t = setTimeout(() => setSavedNotice(false), 4000);
+    return () => clearTimeout(t);
+  }, [savedNotice]);
 
   useEffect(() => {
     db.loadAll()
@@ -68,6 +122,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       });
   }, []);
 
+  /** Everything stored was just replaced or removed, so earlier failed saves no longer apply. */
+  const settled = () => {
+    unsaved.current.clear();
+    setSaveError(null);
+  };
   const set = (next: AppData) => {
     dataRef.current = next;
     setData(next);
@@ -80,16 +139,26 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       data,
       saveError,
       clearSaveError: () => setSaveError(null),
+      savedNotice,
+      retrySaves: async () => {
+        const results = await Promise.allSettled([...unsaved.current].map(sync));
+        const ok = results.every((r) => r.status === 'fulfilled');
+        if (ok) {
+          setSaveError(null);
+          setSavedNotice(true);
+        }
+        return ok;
+      },
       updateProfile: (fn) => {
         const prev = dataRef.current.profile;
         const p = { ...withTargetHistory(prev, fn(prev), dateKey(new Date(), localTimeZone())), updatedAt: nowIso() };
         set({ ...dataRef.current, profile: p });
-        return enqueue(() => db.saveProfile(p));
+        return enqueue(() => db.saveProfile(p), 'profile');
       },
       updateSettings: (patch) => {
         const s = { ...dataRef.current.settings, ...patch };
         set({ ...dataRef.current, settings: s });
-        return enqueue(() => db.saveSettings(s));
+        return enqueue(() => db.saveSettings(s), 'settings');
       },
       saveEquipment: (e) => {
         const item = { ...e, updatedAt: nowIso() };
@@ -99,48 +168,50 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         // Ensure exactly one active profile when any exist.
         if (!list.some((x) => x.active) && list[0]) list[0] = { ...list[0], active: true };
         set({ ...dataRef.current, equipment: list });
-        return enqueue(() => db.saveEquipmentMany(list));
+        return enqueue(() => db.saveEquipmentMany(list), 'equipment');
       },
       setActiveEquipment: (id) => {
         const list = dataRef.current.equipment.map((x) => ({ ...x, active: x.id === id }));
         set({ ...dataRef.current, equipment: list });
-        return enqueue(() => db.saveEquipmentMany(list));
+        return enqueue(() => db.saveEquipmentMany(list), 'equipment');
       },
       deleteEquipment: (id) => {
         let list = dataRef.current.equipment.filter((x) => x.id !== id);
         if (!list.some((x) => x.active) && list[0]) list = [{ ...list[0], active: true }, ...list.slice(1)];
         set({ ...dataRef.current, equipment: list });
-        return enqueue(() => db.saveEquipmentMany(list, id));
+        return enqueue(() => db.saveEquipmentMany(list, id), `equipment-delete:${id}`);
       },
       saveSession: (s) => {
         const others = dataRef.current.sessions.filter((x) => x.id !== s.id);
         set({ ...dataRef.current, sessions: [...others, s] });
-        return enqueue(() => db.saveSession(s));
+        return enqueue(() => db.saveSession(s), `session:${s.id}`);
       },
       deleteSession: (id) => {
         set({ ...dataRef.current, sessions: dataRef.current.sessions.filter((x) => x.id !== id) });
-        return enqueue(() => db.deleteSession(id));
+        return enqueue(() => db.deleteSession(id), `session:${id}`);
       },
       saveMeasurement: (m) => {
         const list = [...dataRef.current.measurements.filter((x) => x.id !== m.id), m];
         set({ ...dataRef.current, measurements: list });
-        return enqueue(() => db.saveMeasurements(list));
+        return enqueue(() => db.saveMeasurements(list), 'measurements');
       },
       deleteMeasurement: (id) => {
         const list = dataRef.current.measurements.filter((x) => x.id !== id);
         set({ ...dataRef.current, measurements: list });
-        return enqueue(() => db.saveMeasurements(list));
+        return enqueue(() => db.saveMeasurements(list), 'measurements');
       },
       replaceAll: async (d) => {
         await enqueue(() => db.replaceAll(d)); // only update memory after the atomic write succeeds
+        settled();
         set(structuredClone(d));
       },
       clearAll: async () => {
         await enqueue(() => db.clearAll());
+        settled();
         set(emptyAppData());
       },
     }),
-    [status, error, data, saveError, enqueue],
+    [status, error, data, saveError, savedNotice, enqueue, sync],
   );
 
   return <Ctx.Provider value={store}>{children}</Ctx.Provider>;

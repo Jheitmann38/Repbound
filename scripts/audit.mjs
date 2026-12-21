@@ -3,6 +3,7 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { externalResources } from './privacy-scan.mjs';
 
 // fileURLToPath, not URL.pathname: on Windows .pathname gives "/C:/..." (QA 2026-12-21).
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -24,6 +25,7 @@ for (const f of dist.filter((f) => /\.(html|js|css|webmanifest|json)$/.test(f)))
   const rel = relative(root, f);
   if (/<script[^>]+src=["']https?:/i.test(text) || /<link[^>]+href=["']https?:/i.test(text)) problems.push(`${rel}: external script/style`);
   if (/@import\s+url\(["']?https?:/i.test(text) || /url\(["']?https?:\/\//i.test(text)) problems.push(`${rel}: external CSS resource`);
+  for (const x of externalResources(text)) problems.push(`${rel}: external image, frame or media (${x})`);
   if (/\b(fetch|sendBeacon|XMLHttpRequest|WebSocket|EventSource)\s*\(\s*["'`]https?:/i.test(text)) problems.push(`${rel}: network call to absolute URL`);
   for (const tracker of ['google-analytics', 'googletagmanager', 'segment.io', 'sentry.io', 'mixpanel', 'hotjar', 'plausible.io', 'amplitude']) {
     if (text.includes(tracker)) problems.push(`${rel}: references ${tracker}`);
@@ -37,6 +39,10 @@ for (const f of walk(join(root, 'src'))) {
   const text = readFileSync(f, 'utf8');
   const rel = relative(root, f);
   if (/\b(fetch|sendBeacon|XMLHttpRequest|WebSocket|EventSource)\s*\(/.test(text) && !rel.endsWith('sw.template.js')) problems.push(`${rel}: network API used in app code`);
+}
+
+for (const f of [...walk(join(root, 'src')), ...walk(join(root, 'public'))].filter((f) => /\.(ts|tsx|js|css|html|svg|webmanifest)$/.test(f))) {
+  for (const x of externalResources(readFileSync(f, 'utf8'))) problems.push(`${relative(root, f)}: external image, frame or media (${x})`);
 }
 
 // 3. Whole repo: secrets and private data.

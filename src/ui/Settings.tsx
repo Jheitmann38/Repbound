@@ -67,7 +67,8 @@ export function SettingsScreen() {
               className="btn ghost sm"
               onClick={() => {
                 const p = { ...emptyEquipmentProfile(data.equipment.length ? 'Gym' : 'Home', data.equipment.length ? 'gym' : 'home'), active: data.equipment.length === 0 };
-                void saveEquipment(p).then(() => go(`settings/equipment/${p.id}`));
+                void saveEquipment(p); // a failed save is reported by the app banner; the profile is still editable
+                go(`settings/equipment/${p.id}`);
               }}
             >
               <Icon name="plus" size={16} /> Add profile
@@ -211,7 +212,7 @@ function useExportBackup(setMsg: (m: string) => void) {
     const backup = makeBackup({ ...data, settings: { ...data.settings, lastExportAt: at.toISOString() } }, APP_VERSION, at);
     const r = await deliverFile(serializeBackup(backup), backupFileName(at));
     if (r === 'cancelled') return setMsg('Export cancelled.');
-    await updateSettings({ lastExportAt: at.toISOString() });
+    void updateSettings({ lastExportAt: at.toISOString() }); // the file is already delivered, even if this can't be stored
     setMsg(r === 'shared' ? 'Backup shared. Choose “Save to Files” to keep it.' : 'Backup downloaded.');
   };
 }
@@ -331,6 +332,7 @@ function DangerZone() {
   const [step, setStep] = useState<0 | 1>(0);
   const [typed, setTyped] = useState('');
   const [exportMsg, setExportMsg] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
   const doExport = useExportBackup(setExportMsg);
   const confirmed = typed.trim().toUpperCase() === 'DELETE';
   return (
@@ -350,10 +352,16 @@ function DangerZone() {
           setStep(0);
           setTyped('');
           setExportMsg(null);
+          setFailed(false);
         }}
         onConfirm={async () => {
           if (!confirmed) return;
-          await clearAll();
+          setFailed(false);
+          try {
+            await clearAll();
+          } catch {
+            return setFailed(true); // the sheet stays open: the page behind it can't be read while it is
+          }
           setStep(0);
           setTyped('');
           go('onboarding');
@@ -369,6 +377,7 @@ function DangerZone() {
               <span>Type DELETE to confirm</span>
               <input className="text" aria-label="Type DELETE to confirm" aria-describedby="delete-hint" value={typed} onChange={(e) => setTyped(e.target.value)} />
             </label>
+            {failed && <p role="alert" className="error-box">Delete failed. Nothing was deleted. Try again.</p>}
             {!confirmed && <p className="hint" id="delete-hint">The delete button turns on once you've typed DELETE.</p>}
           </>
         }

@@ -154,3 +154,207 @@ test('unknown historical exercise: imported, shown as recorded in history and in
   assert.deepEqual(errors, []);
   await context.close();
 });
+
+// ---------------------------------------------------------------- failed saves
+
+const curlCard = (page) => page.getByRole('region', { name: 'Standing supinated dumbbell curl' });
+const liveWorkout = () => workout('live', 'Open workout', { status: 'in_progress', endedAt: undefined, mode: 'list', exercises: [{ id: 'live-e', exerciseId: 'db_curl', targetSets: 2, targetRepsMin: 8, targetRepsMax: 12, restSec: 60, sets: curlSets(2).map((x) => ({ ...x, completed: false, completedAt: undefined, rir: undefined })) }] });
+const liveSets = async (page) => (await stored(page)).sessions.find((s) => s.id === 'live').exercises[0].sets;
+
+for (const [mode, copy] of [['quota', /^Not saved: storage is full\./], ['generic', /^Not saved: your last change couldn't be stored/]]) {
+  test(`failed save (${mode}): announced, never confirmed, stored records intact, exported, then retried exactly once`, async () => {
+    const { context, page, errors } = await freshApp([workout('old', 'Original workout'), liveWorkout()]);
+    await tab(page, 'Train');
+    const before = await stored(page);
+    await failWrites(page, mode);
+    await curlCard(page).getByRole('button', { name: 'Complete set 1' }).click();
+    const alert = page.getByRole('alert').filter({ hasText: 'Not saved' });
+    await alert.getByText(copy).waitFor();
+    assert.equal(await page.getByText('Saved. Your last change').count(), 0, 'no false confirmation');
+    assert.deepEqual(await stored(page), before, 'storage still holds the previous version');
+
+    // A failed retry stays honest and is announced again (the message node is replaced).
+    const node = await alert.locator('span').first().elementHandle();
+    await alert.getByRole('button', { name: 'Try again' }).click();
+    await page.waitForFunction((n) => !n.isConnected, node);
+    await alert.getByText(copy).waitFor();
+    assert.deepEqual(await stored(page), before);
+
+    // The export holds what is on screen: every stored record plus the change that couldn't be stored.
+    await tab(page, 'Settings');
+    const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Export backup' }).click()]);
+    const { readFileSync } = await import('node:fs');
+    const exported = JSON.parse(readFileSync(await dl.path(), 'utf8')).data.sessions;
+    assert.deepEqual(exported.find((s) => s.id === 'old'), before.sessions.find((s) => s.id === 'old'));
+    assert.equal(exported.find((s) => s.id === 'live').exercises[0].sets[0].completed, true);
+
+    await restoreWrites(page);
+    await alert.getByRole('button', { name: 'Try again' }).click();
+    await page.getByRole('status').filter({ hasText: 'Saved. Your last change is stored on this device.' }).waitFor();
+    assert.equal(await alert.count(), 0);
+    const after = await stored(page);
+    assert.equal(after.sessions.length, before.sessions.length, 'no duplicate record');
+    assert.deepEqual((await liveSets(page)).map((x) => x.completed), [true, false], 'one persisted change');
+    assert.deepEqual(after.sessions.find((s) => s.id === 'old'), before.sessions.find((s) => s.id === 'old'));
+    await page.reload();
+    await tab(page, 'Train');
+    await curlCard(page).getByRole('button', { name: /Set 1 done/ }).waitFor();
+    assert.deepEqual(errors, [], 'no unhandled errors');
+    await context.close();
+  });
+}
+
+test('failed save, then reload without retrying: the previous records load intact', async () => {
+  const { context, page } = await freshApp([workout('old', 'Original workout'), liveWorkout()]);
+  await tab(page, 'Train');
+  const before = await stored(page);
+  await failWrites(page, 'quota');
+  await curlCard(page).getByRole('button', { name: 'Complete set 1' }).click();
+  await page.getByRole('alert').filter({ hasText: 'Not saved' }).waitFor();
+  await page.reload();
+  await tab(page, 'Train');
+  await curlCard(page).getByRole('button', { name: 'Complete set 1' }).waitFor();
+  assert.deepEqual(await stored(page), before);
+  await context.close();
+});
+
+test('failed save, then a later save of the same workout succeeds: nothing is lost and no old version comes back', async () => {
+  const { context, page } = await freshApp([liveWorkout()]);
+  await tab(page, 'Train');
+  await failWrites(page, 'generic');
+  await curlCard(page).getByRole('button', { name: 'Complete set 1' }).click();
+  await page.getByRole('alert').filter({ hasText: 'Not saved' }).waitFor();
+  await restoreWrites(page);
+  await curlCard(page).getByRole('button', { name: 'Complete set 2' }).click();
+  await page.getByRole('alert').filter({ hasText: 'Not saved' }).waitFor({ state: 'detached' });
+  assert.deepEqual((await liveSets(page)).map((x) => x.completed), [true, true]);
+  await context.close();
+});
+
+test('delete all: a failure is announced inside the open sheet and nothing is deleted', async () => {
+  const { context, page, errors } = await freshApp();
+  const before = await stored(page);
+  await page.getByRole('button', { name: 'Delete all data…' }).click();
+  const sheet = page.getByRole('dialog', { name: 'Delete everything?' });
+  await sheet.getByLabel('Type DELETE to confirm').fill('DELETE');
+  await page.evaluate(() => {
+    window.__clear = IDBObjectStore.prototype.clear;
+    let n = 0;
+    IDBObjectStore.prototype.clear = function () { if (n++ === 2) throw new DOMException('Injected failure', 'UnknownError'); return window.__clear.call(this); };
+  });
+  await sheet.getByRole('button', { name: 'Delete everything' }).click();
+  await sheet.getByRole('alert').filter({ hasText: 'Delete failed. Nothing was deleted.' }).waitFor();
+  assert.deepEqual(await stored(page), before);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+// ---------------------------------------------------------------- dialogs and announcements
+
+const active = (page) => page.evaluate(() => { const a = document.activeElement; return a?.getAttribute('aria-label') || a?.textContent?.trim() || a?.tagName; });
+const inDialog = (page) => page.evaluate(() => !!document.activeElement?.closest('dialog[open]'));
+
+test('dialogs by keyboard: focus moves in, Tab and Shift+Tab wrap, Escape dismisses and returns focus (Q21)', async () => {
+  const { context, page, errors } = await freshApp([workout('old', 'Original workout')]);
+  const cases = [
+    ['Settings', () => page.getByRole('button', { name: 'Delete all data…' }), 'Delete everything?'],
+    ['Train', () => page.getByRole('button', { name: 'Add exercise' }), 'Add exercise'],
+    ['Progress', () => page.getByRole('button', { name: /Add body weight/i }), /body weight/i],
+  ];
+  for (const [where, opener, name] of cases) {
+    await tab(page, where);
+    await opener().focus();
+    const label = await active(page);
+    await page.keyboard.press('Enter');
+    const dlg = page.getByRole('dialog', { name });
+    await dlg.waitFor();
+    assert.equal(await inDialog(page), true, `${where}: focus moved in`);
+    // Close is the first control; Shift+Tab goes to the last and Tab comes back.
+    await dlg.getByRole('button', { name: 'Close' }).focus();
+    await page.keyboard.press('Shift+Tab');
+    assert.equal(await inDialog(page), true, `${where}: Shift+Tab stays inside`);
+    assert.notEqual(await active(page), 'Close', `${where}: Shift+Tab reached the last control`);
+    await page.keyboard.press('Tab');
+    assert.equal(await active(page), 'Close', `${where}: Tab wraps to the first control`);
+    for (let i = 0; i < 60; i++) {
+      await page.keyboard.press('Tab');
+      assert.equal(await inDialog(page), true, `${where}: Tab ${i} stays inside`);
+    }
+    await page.keyboard.press('Escape');
+    await dlg.waitFor({ state: 'hidden' });
+    assert.equal(await active(page), label, `${where}: focus back on the opener`);
+  }
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('dialogs: focus is kept when content is swapped, and lands on the screen title when the opener is gone', async () => {
+  const { context, page } = await freshApp([liveWorkout()]);
+  await tab(page, 'Progress');
+  await page.getByRole('button', { name: /Add body weight/i }).click();
+  const add = page.getByRole('dialog', { name: /body weight/i });
+  await add.getByLabel('Body weight value').fill('150');
+  await add.getByRole('button', { name: 'Save' }).click();
+  await add.waitFor({ state: 'hidden' });
+  await page.getByRole('button', { name: /^Edit .*150/ }).first().focus();
+  await page.keyboard.press('Enter');
+  const edit = page.getByRole('dialog', { name: /edit body weight/i });
+  await edit.getByRole('button', { name: 'Remove this entry' }).focus();
+  await page.keyboard.press('Enter');
+  await edit.getByRole('button', { name: 'Remove', exact: true }).waitFor();
+  assert.equal(await inDialog(page), true, 'focus kept inside after the content changed');
+  await edit.getByRole('button', { name: 'Remove', exact: true }).focus();
+  await page.keyboard.press('Enter');
+  await edit.waitFor({ state: 'hidden' });
+  await page.waitForFunction(() => document.activeElement?.id === 'screen-title');
+  await context.close();
+});
+
+test('rest timer: the end is announced once and the countdown is never announced (Q21)', async () => {
+  const { context, page } = await freshApp([liveWorkout()]);
+  await tab(page, 'Train');
+  await page.evaluate(() => {
+    window.__said = [];
+    new MutationObserver((ms) => {
+      for (const m of ms) {
+        const el = m.target.nodeType === 1 ? m.target : m.target.parentElement;
+        const live = el?.closest('[role=status], [role=alert], [aria-live=polite], [aria-live=assertive]');
+        const text = live?.textContent?.trim();
+        if (text) window.__said.push(text);
+      }
+    }).observe(document.body, { subtree: true, childList: true, characterData: true });
+  });
+  await curlCard(page).getByRole('button', { name: 'Complete set 1' }).click();
+  const timer = page.getByRole('timer', { name: 'Rest timer' });
+  await timer.waitFor();
+  for (let i = 0; i < 4; i++) await timer.getByRole('button', { name: 'Subtract 15 seconds' }).click({ timeout: 2000 }).catch(() => undefined);
+  await timer.getByText('Rest done').waitFor({ timeout: 10_000 });
+  await page.waitForTimeout(1500); // several clock ticks after the end
+  const said = await page.evaluate(() => window.__said);
+  assert.equal(said.filter((t) => t === 'Rest is over.').length, 1, JSON.stringify(said));
+  assert.deepEqual(said.filter((t) => /^\d+:\d\d$/.test(t)), [], 'no per-second speech');
+  await context.close();
+});
+
+test('runtime CSP blocks external images and frames, separately from the static scan (Q22)', async () => {
+  const { context, page } = await freshApp();
+  const external = [];
+  await context.route(/example\.(com|org)/, (r) => { external.push(r.request().url()); return r.abort(); });
+  const blocked = await page.evaluate(async () => {
+    const out = [];
+    document.addEventListener('securitypolicyviolation', (e) => out.push(`${e.effectiveDirective} ${new URL(e.blockedURI).host}`));
+    const img = document.createElement('img');
+    img.src = 'https://example.com/x.png';
+    const set = document.createElement('img');
+    set.srcset = '//example.org/x.png 1x';
+    const frame = document.createElement('iframe');
+    frame.src = 'https://example.com/frame';
+    document.body.append(img, set, frame);
+    await new Promise((r) => setTimeout(r, 1000));
+    [img, set, frame].forEach((x) => x.remove());
+    return out.sort();
+  });
+  assert.deepEqual(blocked, ['frame-src example.com', 'img-src example.com', 'img-src example.org']);
+  assert.deepEqual(external, [], 'nothing was requested');
+  await context.close();
+});

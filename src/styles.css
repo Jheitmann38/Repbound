@@ -143,7 +143,8 @@ select.text { appearance: none; background-image: linear-gradient(45deg, transpa
 
 /* Banners & toasts */
 .banner { position: sticky; top: 0; z-index: 30; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: calc(env(safe-area-inset-top) + 8px) 16px 8px; background: var(--card-2); border-bottom: 1px solid var(--gold); }
-.banner.error { border-color: var(--danger); }
+.banner.error { border-color: var(--danger); flex-wrap: wrap; justify-content: flex-start; }
+.banner.error > span { flex: 1 1 100%; }
 .toast { position: fixed; left: 50%; bottom: calc(var(--nav-h) + 90px + env(safe-area-inset-bottom)); transform: translateX(-50%); background: var(--card-2); border: 1px solid var(--line); padding: 10px 16px; border-radius: 12px; z-index: 40; animation: toast .2s ease; }
 @keyframes toast { from { opacity: 0; } to { opacity: 1; } }
 .notice { background: var(--card); border: 1px solid var(--line); border-left: 3px solid var(--gold); padding: 12px 14px; border-radius: 12px; display: grid; gap: 4px; }
@@ -152,6 +153,7 @@ select.text { appearance: none; background-image: linear-gradient(45deg, transpa
 .ok { color: var(--ok); }
 
 /* Sheet (native dialog) */
+.sheet:focus, #screen-title:focus { outline: none; } /* focus targets for scripts only, not controls */
 .sheet { border: 0; padding: 0; margin: auto auto 0; width: 100%; max-width: 640px; max-height: 88dvh; background: var(--card); color: var(--text); border-radius: 20px 20px 0 0; box-shadow: 0 -10px 40px rgba(0,0,0,.45); }
 .sheet::backdrop { background: rgba(0,0,0,.55); }
 .sheet[open] { animation: sheet-in .22s ease-out; }
