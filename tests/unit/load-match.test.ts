@@ -54,6 +54,24 @@ test('F-06: same-unit loads are never snapped, and the list and load are not mut
   assert.equal(inEquipmentUnit(load, 'lb', list), 100);
 });
 
+test('045: a non-finite load never selects a dumbbell, whatever the list order (Grok 044)', () => {
+  for (const w of orders([5, 10])) {
+    assert.ok(Number.isNaN(inEquipmentUnit({ value: NaN, unit: 'kg' }, 'lb', w)), `NaN on [${w}]`);
+    assert.equal(inEquipmentUnit({ value: Infinity, unit: 'kg' }, 'lb', w), Infinity);
+  }
+  assert.equal(inEquipmentUnit({ value: 45.36, unit: 'kg' }, 'lb', [NaN, 100, 101]), 100, 'a non-finite listed weight is skipped');
+  for (const value of [NaN, Infinity]) {
+    const load: Load = { value, unit: 'kg' };
+    for (const rir of ['4+', '0'] as const) assert.deepEqual(practiceAdvice(rir, load, lbKit), { kind: 'keep' });
+    for (const reps of [6, 12]) {
+      const r = run([curls('2026-03-01', load, reps)], lbKit);
+      assert.equal(r.action, 'hold');
+      assert.ok(r.reasons.includes('INCOMPLETE_DATA'));
+      assert.equal(r.load, undefined);
+    }
+  }
+});
+
 // ---------------------------------------------------------------- the real coach paths from Grok's 040
 
 const kit = (unit: Unit, weights: number[]): EquipmentProfile => ({ id: 'k', name: 'Kit', location: 'home', active: true, createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z', items: [{ id: 'f', kind: 'dumbbell_fixed', unit, weights }] });

@@ -69,7 +69,7 @@ function Builder({ draft }: { draft?: Session }) {
           <ol className="builder-list">
             {draft.exercises.map((inst, i) => {
               const def = getExercise(inst.exerciseId);
-              if (!def) return null;
+              if (!def) return <li key={inst.id}><UnknownExercise inst={inst} unit={data.settings.unit} onRemove={() => save(S.removeExercise(draft, inst.id))} /></li>;
               const setsPerSide = inst.sets.filter((x) => x.type === 'working' && (!def.unilateral || x.side === 'left')).length;
               return (
                 <li key={inst.id} className="card builder-item">
@@ -310,7 +310,7 @@ interface LogCtx {
 function ExerciseCard({ ctx, inst, onPain }: { ctx: LogCtx; inst: ExerciseInstance; onPain: () => void }) {
   const { session, save, sessions, unit } = ctx;
   const def = getExercise(inst.exerciseId);
-  if (!def) return null;
+  if (!def) return <UnknownExercise inst={inst} unit={unit} onRemove={() => save(S.removeExercise(session, inst.id))} />;
   const prev = S.previousPerformance(sessions, def.id, session.id);
   const target = def.metric === 'time' ? `${inst.targetSeconds ?? '—'}s` : `${inst.targetRepsMin ?? '?'}–${inst.targetRepsMax ?? '?'} reps`;
   return (
@@ -420,12 +420,32 @@ function SetRow({ ctx, def, inst, set, index }: { ctx: LogCtx; def: ExerciseDefi
   );
 }
 
-export function summarizeSets(sets: SetRecord[], def: ExerciseDefinition, unit: 'lb' | 'kg'): string {
+/** A movement this version doesn't know (e.g. from a backup made by another version). Kept as it is, never guessed at. */
+function UnknownExercise({ inst, unit, onRemove }: { inst: ExerciseInstance; unit: 'lb' | 'kg'; onRemove: () => void }) {
+  const logged = inst.sets.filter((x) => x.completed);
+  return (
+    <Card aria-label={inst.exerciseId}>
+      <h2 className="ex-title">{inst.exerciseId}</h2>
+      <p className="hint">This version of Repbound doesn't know this movement, so it can't guide it. {logged.length > 0 ? 'The sets you logged are kept.' : 'You can remove it from this workout.'}</p>
+      {logged.length > 0 ? (
+        <p>{summarizeSets(logged, undefined, unit)}</p>
+      ) : (
+        <button className="btn ghost sm" onClick={onRemove}>
+          Remove from this workout
+        </button>
+      )}
+    </Card>
+  );
+}
+
+/** `def` is undefined for a movement this version doesn't know: whatever was recorded is shown as it is. */
+export function summarizeSets(sets: SetRecord[], def: ExerciseDefinition | undefined, unit: 'lb' | 'kg'): string {
   return sets
     .map((x) => {
       const side = x.side && x.side !== 'both' ? `${x.side[0]!.toUpperCase()} ` : '';
       const load = x.load ? formatLoad(x.load.value, x.load.unit, unit) + ' × ' : x.bandLabel ? `${x.bandLabel} × ` : '';
-      const amt = def.metric === 'time' ? `${trimNum(x.seconds ?? 0)}s` : `${x.reps ?? 0}`;
+      const timed = def ? def.metric === 'time' : x.reps === undefined && x.seconds !== undefined;
+      const amt = timed ? `${trimNum(x.seconds ?? 0)}s` : `${x.reps ?? 0}`;
       return side + load + amt;
     })
     .join(', ');
@@ -532,7 +552,27 @@ function Guided({ ctx, onPain, onFinish, onAdd }: { ctx: LogCtx; onPain: (i: Exe
       </Card>
     );
   const def = getExercise(inst.exerciseId);
-  if (!def) return null;
+  const nav = (
+    <div className="row between">
+      <button className="icon-btn" aria-label="Previous exercise" disabled={idx === 0} onClick={() => { setHold(null); setView(idx - 1); }}>
+        <Icon name="prev" />
+      </button>
+      <p className="guided-pos" aria-live="polite">
+        Exercise {idx + 1} of {total}
+      </p>
+      <button className="icon-btn" aria-label="Next exercise" disabled={idx >= total - 1} onClick={() => { setHold(null); setView(idx + 1); }}>
+        <Icon name="next" />
+      </button>
+    </div>
+  );
+  if (!def)
+    return (
+      <div className="stack guided">
+        {nav}
+        <UnknownExercise inst={inst} unit={unit} onRemove={() => { setHold(null); setView(null); save(S.removeExercise(session, inst.id)); }} />
+        <button className="btn ghost wide" onClick={onFinish}>Finish workout</button>
+      </div>
+    );
   const prev = S.previousPerformance(sessions, def.id, session.id);
   const heldSet = hold ? inst.sets.find((x) => x.id === hold.set) : undefined;
   const open = heldSet ? undefined : inst.painStopped ? undefined : inst.sets.find((x) => !x.completed);
@@ -559,17 +599,7 @@ function Guided({ ctx, onPain, onFinish, onAdd }: { ctx: LogCtx; onPain: (i: Exe
 
   return (
     <div className="stack guided">
-      <div className="row between">
-        <button className="icon-btn" aria-label="Previous exercise" disabled={idx === 0} onClick={() => { setHold(null); setView(idx - 1); }}>
-          <Icon name="prev" />
-        </button>
-        <p className="guided-pos" aria-live="polite">
-          Exercise {idx + 1} of {total}
-        </p>
-        <button className="icon-btn" aria-label="Next exercise" disabled={idx >= total - 1} onClick={() => { setHold(null); setView(idx + 1); }}>
-          <Icon name="next" />
-        </button>
-      </div>
+      {nav}
       <Card className={`hero guided-card ${inst.painStopped ? 'stopped' : ''}`} aria-label={def.name}>
         <div className="row between">
           <h2 className="ex-title">{def.name}</h2>

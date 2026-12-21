@@ -99,7 +99,7 @@ test('F-01: skeleton or corrupted profile/settings and invalid numbers are refus
     ['skeleton settings', (j) => { j.data.settings = { id: 'settings' }; }],
     ['settings unit invalid', (j) => { j.data.settings.unit = 'stone'; }],
     ['settings theme invalid', (j) => { j.data.settings.theme = 'blue'; }],
-    ['settings rest zero', (j) => { j.data.settings.defaultRestSec = 0; }],
+    ['settings rest negative', (j) => { j.data.settings.defaultRestSec = -5; }],
     ['negative reps', (j) => { j.data.sessions[0].exercises[0].sets[0].reps = -10; }],
     ['negative seconds', (j) => { j.data.sessions[0].exercises[0].sets[0].seconds = -5; }],
     ['negative load', (j) => { j.data.sessions[0].exercises[0].sets[0].load.value = -50; }],
@@ -129,4 +129,89 @@ test('F-01: parsing never mutates its input or anything stored; the caller repla
   assert.equal(r.ok, false);
   assert.deepEqual(d, before);
   assert.equal(text, JSON.stringify(j));
+});
+
+// ---------------------------------------------------------------- Relay 045: import hardening (Grok 040)
+
+/** A richer fictional v6 file: coach plan, advice, readiness, both sides, a timer. Every case changes ONE field. */
+function v6File(): any {
+  const j = JSON.parse(serializeBackup(makeBackup(withSessions(), '0.3.0')));
+  const [done, live] = j.data.sessions;
+  done.plan = { rulesVersion: 'coach-1.2.1', kind: 'standard', template: 'A', minutesAvailable: 25, estimateMin: 24, reasons: ['READY_NORMAL'], dropped: [] };
+  done.readiness = { at: '2026-01-01T00:00:00.000Z', skipped: false, pain: true, painRegions: ['back'] };
+  done.exercises[0].coach = { rulesVersion: 'coach-1.2.1', action: 'hold', reasons: ['ADD_REPS'], confidence: 'calibrating', recommendedLoad: { value: 12, unit: 'lb' } };
+  live.restTimer = { endsAt: 1_790_000_000_000, durationSec: 90 };
+  return j;
+}
+const parseWith = (mut: (j: any) => void) => {
+  const j = v6File();
+  mut(j);
+  return parseBackup(JSON.stringify(j));
+};
+const set0 = (j: any) => j.data.sessions[0].exercises[0].sets[0];
+
+test('045: one malformed field at a time is refused, with the field named', () => {
+  assert.ok(parseWith(() => undefined).ok, 'unchanged control');
+  const cases: [string, (j: any) => void, RegExp][] = [
+    ['timer end is text', (j) => { j.data.sessions[1].restTimer.endsAt = 'soon'; }, /restTimer/],
+    ['timer is text', (j) => { j.data.sessions[1].restTimer = 'x'; }, /restTimer/],
+    ['timer is empty', (j) => { j.data.sessions[1].restTimer = {}; }, /restTimer/],
+    ['timer end out of range', (j) => { j.data.sessions[1].restTimer.endsAt = 1e300; }, /restTimer/],
+    ['timezone missing', (j) => { delete j.data.sessions[0].timezone; }, /timezone/],
+    ['timezone malformed', (j) => { j.data.sessions[0].timezone = 'not a zone!'; }, /timezone/],
+    ['endedAt not a date', (j) => { j.data.sessions[0].endedAt = 'not a date'; }, /endedAt/],
+    ['updatedAt missing', (j) => { delete j.data.sessions[0].updatedAt; }, /updatedAt/],
+    ['createdAt missing', (j) => { delete j.data.sessions[0].createdAt; }, /createdAt/],
+    ['title missing', (j) => { delete j.data.sessions[0].title; }, /title/],
+    ['impossible date', (j) => { j.data.sessions[0].dateKey = '2026-02-30'; }, /dateKey/],
+    ['side "middle"', (j) => { set0(j).side = 'middle'; }, /side/],
+    ['convention missing', (j) => { delete set0(j).convention; }, /convention/],
+    ['convention unknown', (j) => { set0(j).convention = 'guess'; }, /convention/],
+    ['huge reps', (j) => { set0(j).reps = 1e308; }, /reps/],
+    ['huge load', (j) => { set0(j).load.value = 1e308; }, /load/],
+    ['note is an object', (j) => { j.data.sessions[0].exercises[0].note = {}; }, /note/],
+    ['pain regions not a list', (j) => { j.data.sessions[0].readiness.painRegions = 'back'; }, /readiness/],
+    ['plan reasons missing', (j) => { delete j.data.sessions[0].plan.reasons; }, /plan/],
+    ['coach reasons missing', (j) => { delete j.data.sessions[0].exercises[0].coach.reasons; }, /coach/],
+    ['coach load malformed', (j) => { j.data.sessions[0].exercises[0].coach.recommendedLoad = { value: 'x' }; }, /coach/],
+    ['equipment kind unknown', (j) => { j.data.equipment[0].items[0].kind = 'cable_tower'; }, /kind unknown/],
+    ['band without a label field', (j) => { delete j.data.equipment[0].items[3].label; }, /invalid details/],
+  ];
+  for (const [name, mut, re] of cases) {
+    const r = parseWith(mut);
+    assert.equal(r.ok, false, name);
+    if (!r.ok) assert.ok(r.errors.some((e) => re.test(e)), `${name}: ${r.errors.join('; ')}`);
+  }
+});
+
+test('045: everything the app itself can save imports unchanged, including unknown historical exercises', () => {
+  const kept: [string, (j: any) => void][] = [
+    ['unknown exercise', (j) => { j.data.sessions[0].exercises[0].exerciseId = 'retired_movement'; }],
+    ['time zone name this browser may not know', (j) => { j.data.sessions[0].timezone = 'Mars/Base'; }],
+    ['blank band label (a new band starts blank)', (j) => { j.data.equipment[0].items[3].label = ''; }],
+    ['max per dumbbell 0', (j) => { j.data.equipment[0].items[1].maxPerDumbbell = 0; }],
+    ['default rest 0', (j) => { j.data.settings.defaultRestSec = 0; }],
+    ['workout name cleared', (j) => { j.data.sessions[0].title = ''; }],
+    ['fractional reps', (j) => { set0(j).reps = 2.5; }],
+    ['no endedAt', (j) => { delete j.data.sessions[0].endedAt; }],
+    ['left and right sides', (j) => { set0(j).side = 'left'; }],
+  ];
+  for (const [name, mut] of kept) {
+    const j = v6File();
+    mut(j);
+    const r = parseBackup(JSON.stringify(j));
+    assert.ok(r.ok, `${name}: ${r.ok ? '' : r.errors.join('; ')}`);
+    if (r.ok) assert.deepEqual(JSON.parse(JSON.stringify(r.backup.data)), j.data, `${name}: nothing rewritten or guessed`);
+  }
+});
+
+test('045: the same sessions import under every supported schema version', () => {
+  for (let v = 1; v <= SCHEMA_VERSION; v++) {
+    const j = v6File();
+    j.schemaVersion = v;
+    if (v < 2) for (const s of j.data.sessions) { delete s.source; delete s.plan; delete s.readiness; for (const e of s.exercises) delete e.coach; }
+    if (v < 5) delete j.data.measurements;
+    const r = parseBackup(JSON.stringify(j));
+    assert.ok(r.ok, `v${v}: ${r.ok ? '' : r.errors.join('; ')}`);
+  }
 });

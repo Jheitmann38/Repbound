@@ -17,6 +17,12 @@ export function convertLoad(value: number, from: Unit, to: Unit): number {
   return from === 'kg' ? value * LB_PER_KG : value / LB_PER_KG;
 }
 
+/**
+ * Largest number any field accepts, typed or imported. Far above any real entry; it only stops corrupt values
+ * (e.g. 1e308) that would overflow to Infinity in totals or unit conversion.
+ */
+export const MAX_VALUE = 1e9;
+
 /** Canonical comparison value in kilograms. */
 export function toKg(value: number, unit: Unit): number {
   return unit === 'kg' ? value : value / LB_PER_KG;
@@ -58,13 +64,14 @@ export function weekStartKey(key: string): string {
 
 /** Remaining rest in whole seconds, computed from the absolute end time. */
 export function restRemainingSec(endsAt: number, now: number): number {
-  return Math.max(0, Math.ceil((endsAt - now) / 1000));
+  const left = Math.ceil((endsAt - now) / 1000);
+  return Number.isFinite(left) ? Math.max(0, left) : 0; // a corrupt end time reads as finished, never "NaN:NaN"
 }
 
 export function parseNumberList(text: string): number[] {
   const out = text
     .split(/[\s,;/]+/)
     .map((s) => Number(s))
-    .filter((n) => Number.isFinite(n) && n > 0);
+    .filter((n) => Number.isFinite(n) && n > 0 && n <= MAX_VALUE);
   return Array.from(new Set(out)).sort((a, b) => a - b);
 }

@@ -110,10 +110,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         let list = dataRef.current.equipment.filter((x) => x.id !== id);
         if (!list.some((x) => x.active) && list[0]) list = [{ ...list[0], active: true }, ...list.slice(1)];
         set({ ...dataRef.current, equipment: list });
-        return enqueue(async () => {
-          await db.deleteEquipment(id);
-          await db.saveEquipmentMany(list);
-        });
+        return enqueue(() => db.saveEquipmentMany(list, id));
       },
       saveSession: (s) => {
         const others = dataRef.current.sessions.filter((x) => x.id !== s.id);

@@ -47,9 +47,34 @@ function open(): Promise<IDBDatabase> {
 function done(tx: IDBTransaction): Promise<void> {
   return new Promise((resolve, reject) => {
     tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error);
+    // tx.error is only set once the transaction aborts, so take a failed request's own error (e.g. QuotaExceededError).
+    tx.onerror = (e) => reject((e.target as IDBRequest | null)?.error ?? tx.error ?? new Error('Write failed'));
     tx.onabort = () => reject(tx.error ?? new Error('Transaction aborted'));
   });
+}
+
+/**
+ * Runs all writes in one transaction: every one lands or none does. If a call throws straight away (rather than
+ * failing later), the browser would still commit what was queued before it, e.g. the clears in `replaceAll`,
+ * so the transaction is aborted explicitly.
+ */
+async function write(stores: string[], fn: (tx: IDBTransaction) => void): Promise<void> {
+  const db = await open();
+  const tx = db.transaction(stores, 'readwrite');
+  const finished = done(tx);
+  try {
+    fn(tx);
+  } catch (e) {
+    finished.catch(() => undefined);
+    try {
+      tx.abort();
+    } catch {
+      /* already finished */
+    }
+    await finished.catch(() => undefined); // resolved only after the rollback, so callers see settled storage
+    throw e;
+  }
+  await finished;
 }
 
 function getAll<T>(store: IDBObjectStore): Promise<T[]> {
@@ -82,41 +107,26 @@ export async function loadAll(): Promise<AppData> {
   };
 }
 
-async function put(storeName: string, value: unknown): Promise<void> {
-  const db = await open();
-  const tx = db.transaction(storeName, 'readwrite');
-  tx.objectStore(storeName).put(value);
-  await done(tx);
-}
-
-async function del(storeName: string, key: string): Promise<void> {
-  const db = await open();
-  const tx = db.transaction(storeName, 'readwrite');
-  tx.objectStore(storeName).delete(key);
-  await done(tx);
-}
+const put = (store: string, value: unknown) => write([store], (tx) => void tx.objectStore(store).put(value));
+const del = (store: string, key: string) => write([store], (tx) => void tx.objectStore(store).delete(key));
 
 export const saveProfile = (p: Profile) => put(META, p);
 export const saveSettings = (s: Settings) => put(META, s);
 export const saveEquipment = (e: EquipmentProfile) => put(EQUIPMENT, e);
-export const deleteEquipment = (id: string) => del(EQUIPMENT, id);
 export const saveSession = (s: Session) => put(SESSIONS, s);
 export const deleteSession = (id: string) => del(SESSIONS, id);
 /** Writes the whole (small) measurement list in one transaction. */
 export const saveMeasurements = (entries: Measurement[]) => put(META, { id: MEASUREMENTS_ID, entries } satisfies MeasurementsRecord);
 
-/** Saves several equipment profiles in one transaction (used when switching the active profile). */
-export async function saveEquipmentMany(list: EquipmentProfile[]): Promise<void> {
-  const db = await open();
-  const tx = db.transaction(EQUIPMENT, 'readwrite');
-  for (const e of list) tx.objectStore(EQUIPMENT).put(e);
-  await done(tx);
-}
+/** Saves the equipment profiles, and optionally removes one, in one transaction. */
+export const saveEquipmentMany = (list: EquipmentProfile[], removeId?: string) =>
+  write([EQUIPMENT], (tx) => {
+    if (removeId) tx.objectStore(EQUIPMENT).delete(removeId);
+    for (const e of list) tx.objectStore(EQUIPMENT).put(e);
+  });
 
 /** Atomically replaces all stored data. If anything fails, the transaction aborts and existing data is untouched. */
-export async function replaceAll(data: AppData): Promise<void> {
-  const db = await open();
-  const tx = db.transaction([META, EQUIPMENT, SESSIONS], 'readwrite');
+export const replaceAll = (data: AppData): Promise<void> => write([META, EQUIPMENT, SESSIONS], (tx) => {
   const meta = tx.objectStore(META);
   const eq = tx.objectStore(EQUIPMENT);
   const ss = tx.objectStore(SESSIONS);
@@ -128,17 +138,11 @@ export async function replaceAll(data: AppData): Promise<void> {
   meta.put({ id: MEASUREMENTS_ID, entries: data.measurements ?? [] } satisfies MeasurementsRecord);
   for (const e of data.equipment) eq.put(e);
   for (const s of data.sessions) ss.put(s);
-  await done(tx);
-}
+});
 
-export async function clearAll(): Promise<void> {
-  const db = await open();
-  const tx = db.transaction([META, EQUIPMENT, SESSIONS], 'readwrite');
-  tx.objectStore(META).clear();
-  tx.objectStore(EQUIPMENT).clear();
-  tx.objectStore(SESSIONS).clear();
-  await done(tx);
-}
+export const clearAll = (): Promise<void> => write([META, EQUIPMENT, SESSIONS], (tx) => {
+  for (const s of [META, EQUIPMENT, SESSIONS]) tx.objectStore(s).clear();
+});
 
 export async function requestPersistence(): Promise<boolean | null> {
   try {

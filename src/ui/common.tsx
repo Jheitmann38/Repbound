@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { MAX_VALUE } from '../domain/util.ts';
 
 // ---------- Routing (hash-based: works on any static base path and survives reloads) ----------
 
@@ -190,7 +191,7 @@ export function NumField(props: {
     const trimmed = t.trim();
     if (trimmed === '') return props.onCommit(undefined);
     const n = Number(trimmed);
-    if (Number.isFinite(n) && n >= (props.min ?? 0)) props.onCommit(n);
+    if (Number.isFinite(n) && n >= (props.min ?? 0) && n <= MAX_VALUE) props.onCommit(n);
   };
   return (
     <input

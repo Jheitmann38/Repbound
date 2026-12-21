@@ -109,10 +109,11 @@ const LOAD_MATCH_FRACTION = 0.015;
 export function inEquipmentUnit(load: Load, unit: Unit, loads: number[]): number {
   if (load.unit === unit) return load.value;
   const v = convertLoad(load.value, load.unit, unit);
+  if (!Number.isFinite(v)) return v; // NaN compares false with everything, so it must never reach the match below (Grok 044)
   let best: number | undefined;
   for (const w of loads) {
     const gap = Math.abs(w - v);
-    if (gap > w * LOAD_MATCH_FRACTION) continue;
+    if (!(gap <= w * LOAD_MATCH_FRACTION)) continue; // also skips a non-finite listed weight
     // Distances within 1e-9 count as equal, so conversion rounding can't decide a tie.
     const diff = best === undefined ? -1 : gap - Math.abs(best - v);
     if (diff < -1e-9 || (diff <= 1e-9 && w < best!)) best = w;
@@ -237,7 +238,7 @@ export function recommend(def: ExerciseDefinition, ctx: RecommendContext): Recom
   const eff = effective(def, sets);
   rec.lastValues = eff.values;
   if (eff.sidesDiffer && def.unilateral) rec.reasons.push('UNILATERAL_CONSERVATIVE');
-  const presentLoads = eff.loads.filter((l): l is Load => !!l);
+  const presentLoads = eff.loads.filter((l): l is Load => !!l && Number.isFinite(l.value)); // a corrupt load is missing data, never a weight to step from
   const minLoad = presentLoads.length ? presentLoads.reduce((a, b) => (convertLoad(b.value, b.unit, a.unit) < a.value ? b : a)) : undefined;
   if (minLoad) rec.load = { ...minLoad };
   const cur = minLoad ? inEquipmentUnit(minLoad, unit, loads) : undefined;
@@ -439,7 +440,7 @@ export type PracticeAdvice = { kind: 'try_next'; load: Load } | { kind: 'keep' }
  * if it isn't a large jump; challenging → keep; very hard → lighter if one exists. Painful → pain stop (handled by UI).
  */
 export function practiceAdvice(rir: RirBand | undefined, load: Load | undefined, equipment: EquipmentProfile | undefined): PracticeAdvice {
-  if (!load || !rir || rir === 'unknown') return { kind: 'keep' };
+  if (!load || !Number.isFinite(load.value) || !rir || rir === 'unknown') return { kind: 'keep' };
   const { unit, loads } = loadsFor(equipment, load.unit);
   const v = inEquipmentUnit(load, unit, loads); // F-06: a kg practice set on lb equipment (or the reverse) still gets advice
   if (rir === '4+') {

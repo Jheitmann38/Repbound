@@ -277,7 +277,7 @@ export function SessionDetail({ id }: { id: string }) {
                   <Icon name="alert" size={16} /> Stopped for pain
                 </p>
               )}
-              {def && e.sets.length > 0 && <p>{summarizeSets(e.sets, def, unit)}</p>}
+              {e.sets.length > 0 && <p>{summarizeSets(e.sets, def, unit)}</p>}
               {e.sets.some((x) => x.rir) && <p className="hint">Effort: {e.sets.filter((x) => x.rir).map((x) => (x.type === 'practice' ? `practice ${x.rir === '4+' ? 'easy' : x.rir === '0' ? 'very hard' : '2–3 left'}` : `${x.rir} reps left`)).join(', ')}{e.sets.some((x) => x.incomplete) ? ' · a set wasn\'t finished' : ''}</p>}
               {e.note && <p className="hint">Setup: {e.note}</p>}
               {e.sets.some((x) => x.type === 'warmup') && <p className="hint">Includes warm-up sets.</p>}
