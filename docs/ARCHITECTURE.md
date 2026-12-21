@@ -22,7 +22,7 @@ The build generates `sw.js` with a versioned cache name and an explicit precache
 Strict CSP (`default-src 'self'; connect-src 'self'`, no inline script), `referrer: no-referrer`, system fonts and inline SVG icons only. `scripts/audit.mjs` fails the build on external resources, network APIs in app code, tracker names or secret-like strings. The e2e suite asserts that no request leaves the local origin.
 
 ## ADR-8: Offline toolchain constraint (build sandbox)
-The engineering sandbox had no npm registry access, so builds used preinstalled packages (React 19.2, TS 6, esbuild 0.28, Playwright 1.63). `@types/react` came from DefinitelyTyped via git, and `csstype` was stubbed locally. A normal `npm install` uses the versions in `package.json`. No lockfile has been committed yet: generate one on the first machine with registry access.
+The engineering sandbox had no npm registry access, so builds used preinstalled packages (React 19.2, TS 6, esbuild 0.28, Playwright 1.63). `@types/react` came from DefinitelyTyped via git, and `csstype` was stubbed locally. A normal `npm install` uses the versions in `package.json`. A `package-lock.json` was generated with registry access on `relay-dev` (2026-12-21); use `npm ci`.
 
 ## ADR-9: Coach engine is pure, versioned and explainable (Phase 2)
 `src/domain/coach/` holds readiness tiers, per-exercise progression, the session planner, schedule/weekly status and PR computation as pure functions. Every output carries `RULES_VERSION` (`coach-1.0.0`) and reason codes from one table (`rules.ts`) whose plain-language text is what the UI shows. Thresholds (load-jump guardrail, break length, plateau window, time-estimate constants) live in `CONFIG`, are conservative design defaults from the spec, and are not presented as medical facts.
@@ -35,6 +35,9 @@ The engineering sandbox had no npm registry access, so builds used preinstalled 
 
 ## ADR-10: XP ledger is derived, never stored (Phase 3)
 `src/domain/game/buildLedger` recomputes the ledger from raw records (sessions, learned list, equipment confirmation, check-ins, target history) on every change. Each event has a deterministic ID from what it rewards (a local date, a week, an exercise, a quest ID), carries source ID, timestamp, rules version, amount and eligibility, and is inserted at most once. So duplicate awards after edits, restarts or imports are structurally impossible, and destructive edits simply recompute. Trade-off: deleting the session behind an award removes that award (spec: recompute on destructive edits). Target changes are kept as history and apply forward only: the target in effect at a week's start holds for that week, and a first-ever target counts only days from when it was set, so no change can create a past award. The coach never imports `game/`; the game reads only raw records and the pure PR comparison in `coach/prs.ts`.
+
+## ADR-11: Achievements and skill tree are a view of the ledger (Phase 3 Part 2A)
+`src/domain/game/skills.ts` maps each approved quest to one branch and icon (from the product-reviewed package) and derives earned/locked state from `Ledger.quests`. Nothing is stored and nothing feeds back into XP, so the tree can't create or duplicate awards. Requirement text is the catalog's criteria, unchanged (product-owned).
 
 ## Deployment
 GitHub Pages serves the built `dist/` from the `gh-pages` branch. Source lives on `main`. See `DEPLOY.md`.

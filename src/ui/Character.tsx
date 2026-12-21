@@ -1,5 +1,5 @@
 import { useLedger } from '../data/store.tsx';
-import type { GameReason, LedgerEvent } from '../domain/game/index.ts';
+import { buildSkillTree, type GameReason, type LedgerEvent, type SkillNode, type SkillTree } from '../domain/game/index.ts';
 import { getExercise } from '../domain/exercises.ts';
 import { Card, fmtDate, Icon, Screen } from './common.tsx';
 
@@ -49,31 +49,7 @@ export function CharacterScreen() {
           <p className="hint">Game progress, not measured muscle size. XP rewards showing up, learning and recovering. It never rewards pain, volume, heavy load or weight loss, and rest days never cost XP.</p>
         </Card>
 
-        <Card>
-          <h2>Quests</h2>
-          <ul className="quest-list">
-            {ledger.quests.map((q) => (
-              <li key={q.quest.id} className={`quest ${q.done ? 'done' : ''}`}>
-                <span className="quest-mark" aria-hidden="true">{q.done ? <Icon name="check" size={18} /> : null}</span>
-                <div className="grow">
-                  <strong>{q.quest.title}</strong> <small className="muted">+{q.quest.xp} XP</small>
-                  <p className="muted">{q.quest.description}</p>
-                  {q.done && q.at ? (
-                    <small>Done {when(q.dateKey, q.at)}</small>
-                  ) : (
-                    <small>
-                      {q.target !== undefined ? `${q.current ?? 0} of ${q.target}` : ''}
-                      {q.target !== undefined && q.note ? ' · ' : ''}
-                      {q.note ?? ''}
-                    </small>
-                  )}
-                  <span className="sr-only">{q.done ? 'Completed' : 'Not completed yet'}</span>
-                </div>
-              </li>
-            ))}
-          </ul>
-          <p className="hint">Each quest counts once. Quests never change your plan, and pain-flagged sets never count.</p>
-        </Card>
+        <SkillTreeCard tree={buildSkillTree(ledger)} />
 
         <Card>
           <h2>Recent XP</h2>
@@ -97,5 +73,67 @@ export function CharacterScreen() {
         </Card>
       </div>
     </Screen>
+  );
+}
+
+function progressText(n: SkillNode): string {
+  const parts: string[] = [];
+  if (n.target !== undefined) parts.push(`${n.current ?? 0} of ${n.target}`);
+  if (n.note) parts.push(n.note);
+  return parts.join(' · ');
+}
+
+/** Phase 3 Part 2A: achievements in four branches. State is read from the XP ledger; this view awards nothing. */
+function SkillTreeCard({ tree }: { tree: SkillTree }) {
+  return (
+    <Card>
+      <h2>Skill tree</h2>
+      <p className="muted">
+        {tree.earned} of {tree.total} achievements earned
+      </p>
+      {tree.branches.map((b) => (
+        <section key={b.id} className="skill-branch" aria-labelledby={`branch-${b.id}`}>
+          <h3 id={`branch-${b.id}`}>
+            {b.title} <small className="muted">{b.earned}/{b.nodes.length}</small>
+          </h3>
+          <ol className="skill-nodes">
+            {b.nodes.map((n) => {
+              const a = n.achievement;
+              const earned = n.state === 'earned';
+              const progress = progressText(n);
+              return (
+                <li key={a.id} className={`skill-node ${earned ? 'earned' : 'locked'}`} data-quest={a.quest.id}>
+                  <span className="skill-icon" aria-hidden="true">
+                    <Icon name={a.icon} size={22} />
+                  </span>
+                  <div className="grow">
+                    <div className="skill-head">
+                      <strong>{a.quest.title}</strong>
+                      <small className="muted">+{a.xp} XP</small>
+                    </div>
+                    <p className="skill-state">
+                      {earned ? (
+                        <>
+                          <Icon name="check" size={14} /> Earned{n.at ? ` ${when(n.dateKey, n.at)}` : ''}
+                        </>
+                      ) : (
+                        <>
+                          <Icon name="lock" size={14} /> Locked{progress ? ` · ${progress}` : ''}
+                        </>
+                      )}
+                    </p>
+                    <p className="muted skill-desc">{a.quest.description}</p>
+                    <p className="skill-req">
+                      <span className="eyebrow">{earned ? 'Unlocked by' : 'To unlock'}</span> {a.requirement}
+                    </p>
+                  </div>
+                </li>
+              );
+            })}
+          </ol>
+        </section>
+      ))}
+      <p className="hint">Each achievement counts once. Achievements never change your plan, and pain-flagged sets never count.</p>
+    </Card>
   );
 }

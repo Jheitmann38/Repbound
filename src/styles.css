@@ -306,3 +306,21 @@ select.text { appearance: none; background-image: linear-gradient(45deg, transpa
 .dev-msg { margin: 10px 0 0; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--gold); }
 .dev-msg.error { border-color: var(--danger); }
 .dev-msg.success { border-color: var(--ok, var(--gold)); }
+
+/* Skill tree (Phase 3 Part 2A): vertical branches so it fits phone widths without sideways scrolling. */
+.skill-branch { margin-top: 14px; }
+.skill-branch h3 { margin: 0 0 8px; font-size: 1rem; display: flex; gap: 8px; align-items: baseline; }
+.skill-nodes { list-style: none; margin: 0; padding: 0 0 0 14px; display: grid; gap: 8px; border-left: 2px solid var(--line); }
+.skill-node { position: relative; display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: 14px; background: var(--bg-2); border: 1px solid var(--line); min-width: 0; }
+.skill-node::before { content: ''; position: absolute; left: -16px; top: 22px; width: 14px; border-top: 2px solid var(--line); }
+.skill-node .grow { min-width: 0; overflow-wrap: anywhere; }
+.skill-icon { flex: none; width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; border: 2px solid var(--line); color: var(--muted); }
+.skill-head { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.skill-state { margin: 2px 0; font-size: .875rem; display: flex; gap: 4px; align-items: baseline; color: var(--muted); }
+.skill-state svg { flex: none; align-self: flex-start; margin-top: 3px; }
+.skill-desc, .skill-req { margin: 2px 0; font-size: .875rem; }
+.skill-req .eyebrow { display: inline; margin-right: 4px; }
+.skill-node.earned { border-color: color-mix(in srgb, var(--gold) 45%, var(--line)); }
+.skill-node.earned .skill-icon { background: var(--gold); border-color: var(--gold); color: var(--gold-ink); }
+.skill-node.earned .skill-state { color: var(--gold); font-weight: 600; }
+.skill-node.earned::before, .skill-branch:has(.earned) .skill-nodes { border-color: color-mix(in srgb, var(--gold) 45%, var(--line)); }

@@ -36,9 +36,9 @@
 - [x] Recovery procedure for 0.2.0 / 0.3.0-alpha.2 installs (`DEPLOY.md`)
 - [x] Tests: 8 e2e between two real builds; old published builds → new verified with `scripts/verify-legacy-upgrade.mjs`
 - [x] Product QA (conditional pass) and fixes: Windows paths, app-only privacy test, legacy save wait
-- [ ] Owner: iPhone check after deploy (update banner on resume, developer menu, data intact)
+- [x] Owner: iPhone check after deploy (installed build matches server, history intact; 2026-12-21)
 
-## Phase 3: Character & progress (part 1 live; part 2A approved, paused for hotfix)
+## Phase 3: Character & progress (part 1 live; part 2A built on relay-dev, in QA)
 - [x] Idempotent XP ledger (§8): derived from raw records, deterministic event IDs (ID, source, timestamp, rule version `game-1.1.0`, amount, eligibility); workout 100 / partial 40 capped at one credited session per day; technique checklist 20 per variant; weekly target 100 per week; recovery check-in 25 per day (excluded by a credited workout that day)
 - [x] Levels (floor(XP/500)+1) and ranks Recruit → Ascendant
 - [x] Approved nine-quest catalog integrated (`src/domain/game/catalog.ts`, version `quests-2026-12-20-r2`), each awarded once per ID
@@ -46,14 +46,15 @@
 - [x] Character screen: rank, level, XP bar, quest progress, recent XP; avatar/cosmetics labelled as not built
 - [x] Tests: eligibility, duplicate prevention (rebuild, reorder, restart, edit, re-import, renamed copies), recovery conflicts, milestone thresholds, breaks, PR quest exclusions, coach independence, v3 backup validation; e2e character flow with reload
 - [x] Product decisions applied (`STATUS.md`): credited sessions, minimum target everywhere, user-chosen recovery check-ins, PR quest clarifications (timed holds excluded), calibration from valid exposures only, forward-only target changes; regression tests added; merged to `main`
-- [ ] Part 2A: achievement metadata, earned/locked states, four skill-tree branches (Technique, Consistency, Recovery, Personal Progress) from `repbound-character.reviewed.json` (validated 2026-12-21; not started)
+- [x] Part 2A (`relay-dev`, awaiting QA): achievement metadata, earned/locked states with unlock requirements, four skill-tree branches (Technique, Consistency, Recovery, Personal Progress) from `repbound-character.reviewed.json`; state derived from the ledger, XP rules unchanged; unit + e2e (fresh, qualifying completion, reload, 320/390 px)
+- [x] `package-lock.json` (`relay-dev`): registry.npmjs.org only, `npm ci` + `npm run check` pass
 - [ ] Part 2B: 10 symbolic avatar cosmetic tiers, muscle-group visualization (§8)
 - [ ] Progress dashboard: PRs, consistency, optional body weight/BIA estimates with source labels (§9)
 
 ## Phase 4: QA & release candidate
 - [ ] Full Q01–Q26 audit, real-iPhone beta script, release notes
 
-## QA status (through Phase 3, part 1)
+## QA status (through Phase 3, part 2A)
 | ID | Status |
 |---|---|
 | Q01 | ✅ unit: calibration from lightest listed load; unsure adjustables add no loads; plans use listed loads only |
@@ -71,10 +72,10 @@
 | Q18 | ✅ unit (9 malformed cases) + e2e round-trip |
 | Q19 | ◐ e2e: update between two real builds keeps data, one reload, blocked mid-workout; 0.2.0 and 0.3.0-alpha.2 published builds upgrade to 0.3.0-alpha.3 (script). iPhone check pending |
 | Q20 | ✅ unit: canonical load preserved; lb history stays lb under kg display; guardrail in kg |
-| Q21 | ◐ e2e 320/390 px dark/light, no overflow; full accessibility audit in Phase 4 |
+| Q21 | ◐ e2e 320/390 px dark/light, no overflow (incl. skill tree); full accessibility audit in Phase 4 |
 | Q22 | ✅ privacy audit + e2e no off-origin requests |
 | Q23 | ✅ unit: training days by local date key across DST/midnight; XP credits one session per local date key |
 | Q24 | ◐ owner-verified Phase 1 on iPhone; Phase 2 device check and restore on device pending |
 | Q25 | ✅ unit + e2e: restricted/pain movements never recommended or offered as substitutes |
 | Q26 | ✅ unit (no inputs → bodyweight calibration plan) + e2e (skippable fields) |
-| Q15 | ✅ unit + e2e: ledger rebuilt from raw records; reorder, restart, edit, re-import and renamed copies never duplicate an award; reload keeps the same XP |
+| Q15 | ✅ unit + e2e: ledger rebuilt from raw records; reorder, restart, edit, re-import and renamed copies never duplicate an award; reload keeps the same XP; skill tree state is derived from the ledger (reload keeps the same earned set and XP) |

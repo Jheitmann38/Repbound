@@ -284,9 +284,9 @@ test('character: XP ledger, learning checklist, equipment confirm; reload never 
   const xp = async () => Number((await page.getByText(/XP total/).textContent()).match(/(\d+) XP total/)[1]);
   const start = await xp();
   assert.ok(start > 0, 'workouts from earlier tests earned XP');
-  assert.equal(await page.locator('.quest').count(), 9);
+  assert.equal(await page.locator('.skill-node').count(), 9);
   // The very-low-energy check-in happened on a day with credited workouts, so the recovery quest is not awarded.
-  assert.equal(await page.locator('.quest.done', { hasText: 'Room for Rest' }).count(), 0);
+  assert.equal(await page.locator('.skill-node.earned', { hasText: 'Room for Rest' }).count(), 0);
   await page.getByText('Game progress, not measured muscle size').waitFor();
   await shot('20-character');
 
@@ -303,8 +303,8 @@ test('character: XP ledger, learning checklist, equipment confirm; reload never 
   await page.getByText('You confirmed your equipment list.').waitFor();
 
   await page.goto(base + '#/character');
-  await page.locator('.quest.done', { hasText: 'First Look' }).waitFor();
-  await page.locator('.quest.done', { hasText: 'Pack Your Kit' }).waitFor();
+  await page.locator('.skill-node.earned', { hasText: 'First Look' }).waitFor();
+  await page.locator('.skill-node.earned', { hasText: 'Pack Your Kit' }).waitFor();
   const after = await xp();
   assert.equal(after, start + 20 + 50 + 50);
   // Restart: the ledger is rebuilt from stored records and nothing is awarded twice.
@@ -312,6 +312,62 @@ test('character: XP ledger, learning checklist, equipment confirm; reload never 
   await page.getByRole('heading', { name: /Level \d+/ }).waitFor();
   assert.equal(await xp(), after);
   await noHorizontalOverflow('character');
+});
+
+test('skill tree: fresh profile all locked; a qualifying completion earns one achievement; reload keeps XP; fits 320 and 390 px (Part 2A)', async () => {
+  // Separate, empty browser profile so the fresh state is real.
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+  const p = await ctx.newPage();
+  p.on('pageerror', (e) => {
+    throw e;
+  });
+  const fits = async (label) => {
+    const { sw, cw } = await p.evaluate(() => ({ sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth }));
+    assert.ok(sw <= cw + 1, `${label}: horizontal overflow ${sw} > ${cw}`);
+  };
+  const xp = async () => Number((await p.getByText(/XP total/).textContent()).match(/(\d+) XP total/)[1]);
+  const treeShot = async (name) => p.locator('.card', { has: p.getByRole('heading', { name: 'Skill tree' }) }).screenshot({ path: `${OUT}${name}.png`, style: '.tabbar { visibility: hidden !important; }' });
+  try {
+    await p.goto(base);
+    await p.getByRole('button', { name: 'Skip setup' }).click();
+    await p.goto(base + '#/character');
+    await p.getByRole('heading', { name: 'Skill tree' }).waitFor();
+    for (const b of ['Technique', 'Consistency', 'Recovery', 'Personal Progress']) await p.getByRole('heading', { name: new RegExp(`^${b}`) }).waitFor();
+    assert.equal(await p.locator('.skill-node').count(), 9);
+    assert.equal(await p.locator('.skill-node.locked').count(), 9);
+    const ids = await p.locator('.skill-node').evaluateAll((els) => els.map((e) => e.getAttribute('data-quest')));
+    assert.equal(new Set(ids).size, 9, 'each quest exactly once');
+    assert.equal(await p.getByText('To unlock').count(), 9);
+    assert.equal(await p.getByText('0 of 9 achievements earned').count(), 1);
+    assert.equal(await xp(), 0);
+    await fits('skill tree locked 390');
+    await treeShot('30-skill-tree-locked-390');
+
+    await p.goto(base + '#/settings');
+    await p.getByRole('button', { name: 'I have no equipment' }).click();
+    await p.getByText('You told Repbound you have no equipment.').waitFor();
+    await p.goto(base + '#/character');
+    const kit = p.locator('.skill-node.earned', { hasText: 'Pack Your Kit' });
+    await kit.waitFor();
+    await kit.locator('.skill-state', { hasText: /Earned \w/ }).waitFor();
+    await kit.getByText('Unlocked by').waitFor();
+    assert.equal(await p.locator('.skill-node.earned').count(), 1);
+    assert.equal(await xp(), 50);
+    // Restart: same earned state, XP not duplicated.
+    await p.reload();
+    await p.getByRole('heading', { name: 'Skill tree' }).waitFor();
+    assert.equal(await p.locator('.skill-node.earned').count(), 1);
+    assert.equal(await p.getByText('1 of 9 achievements earned').count(), 1);
+    assert.equal(await xp(), 50);
+    await fits('skill tree earned 390');
+    await treeShot('31-skill-tree-earned-390');
+
+    await p.setViewportSize({ width: 320, height: 640 });
+    await fits('skill tree earned 320');
+    await treeShot('32-skill-tree-earned-320');
+  } finally {
+    await ctx.close();
+  }
 });
 
 test('light theme, 320px width, no overflow (Q21 partial)', async () => {

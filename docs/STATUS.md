@@ -1,16 +1,23 @@
 # Status
 
-**Current version:** 0.3.0-alpha.3 (merged to `main` and deployed 2026-12-21, gh-pages `88750ad`, build `5fe1065e4700`) · **Phase:** 3 in progress (part 1 live; part 2A paused for this hotfix) · **Updated:** 2026-12-21
+**Current version:** 0.3.0-alpha.3 live (`main` @ `34963de`, gh-pages `88750ad`, build `5fe1065e4700`) · **Branch `relay-dev`:** Phase 3 Part 2A built, awaiting product QA (not merged, not deployed) · **Phase:** 3 in progress · **Updated:** 2026-12-21
 
 ## Resume here
-- **Hotfix 0.3.0-alpha.3** (update mechanism + hidden developer menu): product QA conditional pass, QA fixes applied, owner-approved, merged and **deployed** 2026-12-21. Verified live: `version.json` 0.3.0-alpha.3 / `5fe1065e4700`; app loads; developer menu shows installed = server build, worker active, check up to date.
-- **Owner to check on the iPhone:** finish/end any open workout → swipe the app away → reopen, wait ~10 s → close/reopen once more if no banner → **Update now** → Settings, tap version ×5 → installed version/build match server, history intact. Part 2A waits for this.
-- **Phase 3 Part 2A** (achievements + skill-tree presentation) was approved 2026-12-21 and paused before any code: branch `phase3-part2a-achievements` exists locally with no commits. Reviewed package `repbound-character.reviewed.json` was validated (9 quest IDs, each once, catalog `quests-2026-12-20-r2`; level/rank fixtures match `levelFor`/`rankFor`; cosmetic tiers reserved for 2B). Restart 2A from `main` after the hotfix merges.
-- Phase 3, part 1 is merged to `main` with product approval and **deployed** (owner-approved, 2026-12-20, gh-pages `2971a72`, build `0b9f2439fb0c`). Verified live: `version.json` and `sw.js` cache name show the new build; app loads, onboarding skip → Today → Character screen with nine quests.
-- **Owner to check on the iPhone:** the installed app (0.2.0) should show **"Update now"**; tap it, confirm Settings/Character show 0.3.0-alpha.2 and existing history is intact. This is the first update past 0.2.0, so it's the real test of the update path (Q19).
-- Phase 3, part 2 (achievements metadata, avatar cosmetic tiers §8, Progress dashboard §9) is **not started**: wait for product approval.
+- **Relay:** ChatGPT (product/QA), Claude (engineering) and Grok (review) coordinate through numbered files; see `RELAY.md` in the owner's relay folder. Code work happens on `relay-dev`; only the owner approves merging to `main`.
+- **Phase 3 Part 2A** (achievements + skill tree) is built on `relay-dev` and sent to product QA (relay 015). Next: QA result → fixes if any → owner approval to merge/deploy. Version stays 0.3.0-alpha.3 on the branch; bump it when the deploy is approved.
+- **Lockfile:** `package-lock.json` added on `relay-dev` (registry.npmjs.org only, package.json unchanged). `npm ci` + `npm run check` pass.
+- **Hotfix 0.3.0-alpha.3** is live and the owner verified it on the iPhone (2026-12-21): installed build matches the server, workout history intact.
+- Phase 3 Part 1 is live (0.3.0-alpha.2 and later).
+- **Not started:** Part 2B (10 symbolic avatar cosmetic tiers, muscle-group visualization, §8) and the Progress dashboard (§9). Wait for product approval.
 - Live app: https://jheitmann38.github.io/Repbound/ (gh-pages branch). Installed phones get an "Update now" banner (hidden during a workout).
-- Owner to check on a real iPhone: the Phase 2 beta steps in `TESTING.md` (check-in → plan → guided workout → effort → finish → Next time).
+
+## Phase 3 Part 2A: achievements and skill tree (2026-12-21, `relay-dev`)
+- `src/domain/game/skills.ts` (pure): achievement metadata for the nine r2 quests (ID, quest, branch, icon, XP, unlock requirement = approved criteria text, safety condition) and `buildSkillTree(ledger)`, which groups them into four branches: **Technique** (First Look, Finding Your Rhythm), **Consistency** (At Your Pace, Ten in the Log, Quarter Century, Fifty and Counting), **Recovery** (Room for Rest), **Personal Progress** (Pack Your Kit, On Equal Terms). Branches and icons are exactly the reviewed `repbound-character.reviewed.json` (catalog `quests-2026-12-20-r2`); each quest appears once.
+- Earned/locked state is **read from the XP ledger**, never stored, so it can't award, remove or duplicate XP. Earned shows the date; locked shows progress (e.g. "0 of 10") or what's missing, plus "To unlock: <criteria>". XP, level and rank rules are unchanged (`game-1.1.0`).
+- Character screen: the flat quest list is replaced by the skill tree (vertical branches, so no sideways scrolling at 320–430 px), with a "N of 9 achievements earned" count. Nine new original line icons (book, repeat, calendar, medal, shield, trophy, heart, toolbox, star) plus a lock.
+- Cosmetic tiers (Ash Mantle … Star Circlet) stay reserved for Part 2B; nothing about them is shown as built.
+- Tests (build sandbox, headless Chromium, not iOS): typecheck pass · unit 90/90 (5 new: reviewed-package match, metadata from catalog, fresh profile all locked, a qualifying completion earns exactly one with rebuild idempotence, tree never changes the ledger) · build · privacy audit · e2e 21/21 (1 new: fresh profile 9 locked in 4 branches → "I have no equipment" → Pack Your Kit earned, +50 XP → reload keeps 1 earned and 50 XP → no horizontal overflow at 390 and 320 px; existing character test now checks `.skill-node`).
+- Not yet checked on a real iPhone.
 
 ## Hotfix 0.3.0-alpha.3: updates (2026-12-21)
 Owner report: the installed iPhone app stayed on 0.2.0 after 0.3.0-alpha.2 went live; no "Update now" banner.
@@ -104,7 +111,7 @@ Owner report: the installed iPhone app stayed on 0.2.0 after 0.3.0-alpha.2 went 
 - Developer tools run on iOS only after the app has 0.3.0-alpha.3. Older installs update through their old banner first (recovery steps above).
 - Automatic checks cover launch, foreground return and reconnect; there's no periodic timer while the app stays open in the foreground.
 - Deploy build of 0.3.0-alpha.2 ran unit 83/83, build, privacy audit and e2e 12/12; `tsc` typecheck was not re-run in that session (no React type packages offline). Source is identical to the commit that passed strict typecheck.
-- No lockfile and no ESLint yet (no npm registry access in the build sandbox; see ADR-8). `npm run check` has no lint step.
+- Lockfile added on `relay-dev` (2026-12-21). No ESLint yet; `npm run check` has no lint step.
 - Exercise instructions are unreviewed drafts; no images or videos.
 - Coach thresholds are conservative design defaults, not validated personal prescriptions.
 - Guided view doesn't remember an "effort" question after an app restart; the answer can still be given in list view.
@@ -113,6 +120,9 @@ Owner report: the installed iPhone app stayed on 0.2.0 after 0.3.0-alpha.2 went 
 - Import is replace-only (no merge) by design for V1.
 
 ## Changelog
+### Unreleased (`relay-dev`)
+- Phase 3 Part 2A: achievement metadata and skill tree (four branches, nine achievements with earned/locked state and unlock requirements), derived from the XP ledger.
+- `package-lock.json` added; `npm ci` works.
 ### 0.3.0-alpha.3 (2026-12-21, deployed)
 - Reliable updates: checks on launch, foreground and reconnect; waiting update read from the registration; fresh precache; safe apply with one reload and a result message; workout protection.
 - Hidden developer menu (five taps on the version): versions and builds, worker status, last checks, check / force update / restart, copy diagnostics.
