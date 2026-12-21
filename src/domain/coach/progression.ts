@@ -96,16 +96,28 @@ export function isLargeJump(from: number, to: number, unit: Unit): boolean {
 const nextUp = (loads: number[], v: number) => loads.find((w) => w > v + 1e-9);
 const nextDown = (loads: number[], v: number) => [...loads].reverse().find((w) => w < v - 1e-9);
 
+/** A converted load matches a listed weight when it is within this fraction of that listed weight. */
+const LOAD_MATCH_FRACTION = 0.015;
+
 /**
  * A logged load expressed in the equipment's unit (Q20, F-06). A converted value within 1.5% of a listed
  * weight is that weight (6.8 kg is the 15 lb dumbbell, not 14.99 lb), so "next weight up" never lands on
- * the same dumbbell. Otherwise the plain conversion is used. Raw logged values are never rewritten.
+ * the same dumbbell. When several listed weights are that close, the nearest one wins whatever the list
+ * order (45.36 kg is 100 lb, not 99); an exact tie takes the lighter, the conservative choice. With no
+ * match the plain conversion is used. Same-unit loads and raw logged values are never changed.
  */
 export function inEquipmentUnit(load: Load, unit: Unit, loads: number[]): number {
   if (load.unit === unit) return load.value;
   const v = convertLoad(load.value, load.unit, unit);
-  const near = loads.find((w) => Math.abs(w - v) <= w * 0.015);
-  return near ?? v;
+  let best: number | undefined;
+  for (const w of loads) {
+    const gap = Math.abs(w - v);
+    if (gap > w * LOAD_MATCH_FRACTION) continue;
+    // Distances within 1e-9 count as equal, so conversion rounding can't decide a tie.
+    const diff = best === undefined ? -1 : gap - Math.abs(best - v);
+    if (diff < -1e-9 || (diff <= 1e-9 && w < best!)) best = w;
+  }
+  return best ?? v;
 }
 
 /**

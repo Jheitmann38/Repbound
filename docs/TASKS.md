@@ -65,6 +65,8 @@
 - [x] iPhone script: restore only in an isolated verified-empty store with fictional data (relay 034)
 - [x] Owner: iPhone export to Files and restore (Q24, relay 035)
 - [x] Grok independent review 034, F-01…F-12 reproduced and fixed with regression tests (relay 037; `QA-AUDIT.md` § Independent review): F-01 `2ffe289`, F-02 `34314ad`, F-03 `f5286e8`, F-04/08/11 `e5aea21`, F-06/09/10 + kg→lb step `ff08c7e`, F-05/07/12 `a2e917d`
+- [x] F-06 follow-up (relay 041): nearest listed weight within 1.5%, ties to the lighter, order-independent; coach-1.2.1; awaiting Grok recheck
+- [ ] Backup hardening from Grok 040 (Low, separate commit): validate `restTimer` shape (a malformed `endsAt` would show "NaN:NaN"), session timestamps/timezone/title, unknown exercise IDs, set side/convention, equipment kind/band label, huge or fractional reps
 - [ ] Review blind spots still open: 1–2 year performance test, privacy audit `<img>`/`<iframe>` scan, storage-full banner test, dialog focus trap / `aria-live` checks
 - [ ] Owner: rest of the iPhone script (Q19 update to alpha.4, Q21 VoiceOver/Larger Text/safe areas, Q24 install/offline/reopen)
 - [ ] Release candidate build and owner approval to publish

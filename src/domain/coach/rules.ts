@@ -2,7 +2,7 @@
 // so history shows exactly which rules produced it. Thresholds are conservative design defaults
 // from the product spec (§6), not medical or universal exercise-science limits.
 
-export const RULES_VERSION = 'coach-1.2.0'; // 1.2.0 (relay 037): abandoned workouts never drive progression; zero sets aren't work; pain regions include secondary movers; cross-unit loads match listed weights; rep-ceiling hold; plateau only over complete comparable exposures. 1.1.0: form evidence (034)
+export const RULES_VERSION = 'coach-1.2.1'; // 1.2.1 (relay 041): cross-unit loads match the nearest listed weight, ties to the lighter. 1.2.0 (relay 037): abandoned workouts never drive progression; zero sets aren't work; pain regions include secondary movers; cross-unit loads match listed weights; rep-ceiling hold; plateau only over complete comparable exposures. 1.1.0: form evidence (034)
 
 export const CONFIG = {
   /** Load-jump guardrail: a step is "large" if it exceeds this fraction of the current load… */

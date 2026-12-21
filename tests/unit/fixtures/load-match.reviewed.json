@@ -1,0 +1,71 @@
+[
+  {
+    "value": 45.36,
+    "from": "kg",
+    "to": "lb",
+    "weights": [
+      99,
+      100,
+      101
+    ],
+    "expected": 100,
+    "reason": "Closest listed weight within tolerance"
+  },
+  {
+    "value": 100,
+    "from": "lb",
+    "to": "kg",
+    "weights": [
+      45,
+      45.36,
+      46
+    ],
+    "expected": 45.36,
+    "reason": "Closest listed weight within tolerance"
+  },
+  {
+    "value": 6.8,
+    "from": "kg",
+    "to": "lb",
+    "weights": [
+      15,
+      16
+    ],
+    "expected": 15,
+    "reason": "Closest listed weight within tolerance"
+  },
+  {
+    "value": 10,
+    "from": "kg",
+    "to": "lb",
+    "weights": [
+      20,
+      25
+    ],
+    "expected": 22.046226,
+    "reason": "No eligible match, compare within 0.000001"
+  },
+  {
+    "value": 99.5,
+    "from": "lb",
+    "to": "lb",
+    "weights": [
+      99,
+      100
+    ],
+    "expected": 99.5,
+    "reason": "Preserve same-unit input"
+  },
+  {
+    "value": 50,
+    "from": "lb",
+    "to": "kg",
+    "weights": [
+      22.5,
+      22.7,
+      23
+    ],
+    "expected": 22.7,
+    "reason": "Closest listed weight within tolerance"
+  }
+]
