@@ -1,3 +1,4 @@
+import { trackWrite } from './writes.ts';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { AppData, EquipmentProfile, Profile, Session, Settings } from '../domain/types.ts';
 import * as db from './db.ts';
@@ -50,7 +51,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       throw e;
     });
     queue.current = p.catch(() => undefined);
-    return p;
+    return trackWrite(p);
   }, []);
 
   useEffect(() => {

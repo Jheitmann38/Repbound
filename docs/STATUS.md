@@ -19,6 +19,13 @@
 - Tests (build sandbox, headless Chromium, not iOS): typecheck pass · unit 90/90 (5 new: reviewed-package match, metadata from catalog, fresh profile all locked, a qualifying completion earns exactly one with rebuild idempotence, tree never changes the ledger) · build · privacy audit · e2e 21/21 (1 new: fresh profile 9 locked in 4 branches → "I have no equipment" → Pack Your Kit earned, +50 XP → reload keeps 1 earned and 50 XP → no horizontal overflow at 390 and 320 px; existing character test now checks `.skill-node`).
 - Not yet checked on a real iPhone.
 
+### QA 016 fix: weekly target unchecked after force update (Windows Edge, 2 of 2 runs)
+- **Cause: test race, not data loss across the update.** `update.test.mjs` tapped weekly target 3 and reloaded straight away. The save is asynchronous, so the reload could abort the IndexedDB write before it committed; the target was then never stored on build A, and the check after the B update found it unchecked. Reproduced in the sandbox with the old order: 1 of 10 runs lost the tap in Chromium (`click` then immediate `reload`). The final check also read the radio without waiting for Settings to render.
+- **Test fix (no assertion weakened):** wait until IndexedDB holds target 3 before reloading; new baseline check on build A after restart (UI radio and stored value); after the B update, wait for Settings, then assert both the radio and the stored value. Failures now print the stored target, its history, the page time zone and local time.
+- **App hardening:** app-started reloads (update apply, force update, restart) now wait up to 2 s for saves still in flight (`src/data/writes.ts`), so the app's own reload can't abort a save. Unit test added.
+- `REPBOUND_E2E_CHANNEL=msedge` runs both e2e suites in Edge without editing files (`TESTING.md`).
+- Limitation unchanged: if the OS or user kills the page within milliseconds of a tap, that one save can still be lost (browser behaviour); every confirmed set is saved as it's tapped.
+
 ## Hotfix 0.3.0-alpha.3: updates (2026-12-21)
 Owner report: the installed iPhone app stayed on 0.2.0 after 0.3.0-alpha.2 went live; no "Update now" banner.
 

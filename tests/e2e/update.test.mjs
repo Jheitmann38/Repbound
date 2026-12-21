@@ -30,7 +30,7 @@ before(async () => {
   build(B);
   server = await startServer(0, A.dir);
   base = `http://127.0.0.1:${server.address().port}/Repbound/`;
-  browser = await chromium.launch();
+  browser = await chromium.launch(process.env.REPBOUND_E2E_CHANNEL ? { channel: process.env.REPBOUND_E2E_CHANNEL } : {}); // e.g. REPBOUND_E2E_CHANNEL=msedge on Windows
   context = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, permissions: ['clipboard-read', 'clipboard-write'] });
   page = await context.newPage();
   page.on('pageerror', (e) => {
@@ -47,6 +47,42 @@ after(async () => {
 const shot = (name) => page.screenshot({ path: `${OUT}${name}.png` });
 const devValue = (key) => page.getByTestId(`dev-${key}`).innerText();
 
+/** The weekly target as stored in IndexedDB (not the UI), plus the page's local date and time zone for QA evidence. */
+const persisted = () =>
+  page.evaluate(
+    () =>
+      new Promise((resolve, reject) => {
+        const req = indexedDB.open('repbound');
+        req.onerror = () => reject(req.error);
+        req.onsuccess = () => {
+          const db = req.result;
+          const get = db.transaction('meta', 'readonly').objectStore('meta').get('profile');
+          get.onerror = () => reject(get.error);
+          get.onsuccess = () => {
+            const p = get.result;
+            db.close();
+            resolve({ target: p?.weeklyTarget ?? null, history: p?.weeklyTargetHistory ?? [], tz: Intl.DateTimeFormat().resolvedOptions().timeZone, local: new Date().toString() });
+          };
+        };
+      }),
+  );
+const THREE = { min: 3, max: 3 };
+/** Waits (bounded) for the Settings weekly-target radio "3" to render as checked. Fails with the UI and stored state if it never does. */
+async function expectTargetThreeInSettings(label) {
+  await page.getByRole('navigation').getByRole('link', { name: 'Settings' }).click();
+  await page.getByRole('heading', { name: 'Settings' }).waitFor();
+  const radio = page.getByRole('radiogroup', { name: 'Workouts per week' }).getByRole('radio', { name: '3', exact: true });
+  try {
+    await page.getByRole('radiogroup', { name: 'Workouts per week' }).locator('[role="radio"][aria-checked="true"]', { hasText: /^3/ }).waitFor({ timeout: 5_000 });
+  } catch {
+    /* reported by the assertion below with evidence */
+  }
+  const ui = await radio.getAttribute('aria-checked');
+  const stored = await persisted();
+  assert.equal(ui, 'true', `${label}: radio 3 not checked; stored=${JSON.stringify(stored)}`);
+  assert.deepEqual(stored.target, THREE, `${label}: stored target`);
+}
+
 async function openDevMenu() {
   await page.getByRole('navigation').getByRole('link', { name: 'Settings' }).click();
   const v = page.getByTestId('app-version');
@@ -59,9 +95,30 @@ test('build A installs; data entered; developer menu needs five quick taps', asy
   await page.goto(base);
   await page.getByRole('button', { name: 'Skip setup' }).click();
   await page.getByRole('radio', { name: '3', exact: true }).click(); // weekly target: user data to preserve
+  // QA 016: the save is asynchronous. Wait until it's in IndexedDB before reloading, or the reload can race the write.
+  await page.waitForFunction(
+    () =>
+      new Promise((resolve) => {
+        const req = indexedDB.open('repbound');
+        req.onerror = () => resolve(false);
+        req.onsuccess = () => {
+          const db = req.result;
+          const get = db.transaction('meta', 'readonly').objectStore('meta').get('profile');
+          get.onsuccess = () => {
+            db.close();
+            resolve(get.result?.weeklyTarget?.min === 3 && get.result?.weeklyTarget?.max === 3);
+          };
+          get.onerror = () => resolve(false);
+        };
+      }),
+    undefined,
+    { timeout: 5_000 },
+  );
   await page.evaluate(() => navigator.serviceWorker.ready);
   await page.reload();
   assert.ok(await page.evaluate(() => !!navigator.serviceWorker.controller), 'controlled by build A');
+  // Baseline on build A, after a restart: UI and storage both say 3.
+  await expectTargetThreeInSettings('build A after restart');
 
   // Four taps, then a pause past three seconds, then one tap: the counter resets, no menu.
   await page.getByRole('navigation').getByRole('link', { name: 'Settings' }).click();
@@ -146,8 +203,7 @@ test('force update and restart applies B, reloads once, data intact', async () =
   assert.match(await devValue('installed-build'), /^[0-9a-f]{12}$/);
   assert.equal((await devValue('latest-on-server')).split(' ')[0], B.version);
   // Data survived: weekly target and the session from the previous test.
-  await page.getByRole('navigation').getByRole('link', { name: 'Settings' }).click();
-  assert.ok(await page.getByRole('radio', { name: '3', exact: true }).isChecked(), 'weekly target kept');
+  await expectTargetThreeInSettings('build B after force update'); // weekly target kept (waits for Settings to render)
   await page.getByRole('navigation').getByRole('link', { name: 'Progress' }).click();
   await page.getByRole('link', { name: /Manual workout/ }).waitFor();
   await shot('03-updated-b');

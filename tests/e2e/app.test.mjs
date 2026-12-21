@@ -15,7 +15,7 @@ const requests = [];
 before(async () => {
   server = await startServer(0);
   base = `http://127.0.0.1:${server.address().port}/Repbound/`;
-  browser = await chromium.launch();
+  browser = await chromium.launch(process.env.REPBOUND_E2E_CHANNEL ? { channel: process.env.REPBOUND_E2E_CHANNEL } : {}); // e.g. REPBOUND_E2E_CHANNEL=msedge on Windows
   context = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, acceptDownloads: true });
   page = await context.newPage();
   // App traffic = requests from the app's page or its service worker. Browser UI (e.g. Edge's download panel)

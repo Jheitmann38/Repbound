@@ -10,6 +10,8 @@
 
 `npm run check` runs all of them. Screenshots land in `test-results/` (git-ignored).
 
+**Other browsers:** set `REPBOUND_E2E_CHANNEL` to run the e2e suites in an installed Playwright channel, e.g. PowerShell `$env:REPBOUND_E2E_CHANNEL='msedge'; npm run test:e2e` (Windows Edge). Unset = bundled Chromium.
+
 **Honesty note:** e2e runs in Chromium emulating a phone. It is **not** iOS Safari. Real-iPhone checks (install, standalone offline, close/reopen, Save to Files, restore) are manual. Use the beta script below and record results in `STATUS.md`.
 
 ## Real-iPhone beta script (Q24, manual)

@@ -16,6 +16,7 @@
 // version.json is fetched by the service worker on request (CSP connect-src 'self').
 
 import { APP_VERSION } from './version.ts';
+import { writesSettled } from './data/writes.ts';
 
 export type CheckResult = 'up-to-date' | 'update-ready' | 'server-newer' | 'offline' | 'timeout' | 'error' | 'unsupported';
 
@@ -356,7 +357,7 @@ export function restartApp(): boolean {
     setState({ message: { kind: 'info', text: 'A workout is in progress. Finish or end it before restarting.' } });
     return false;
   }
-  location.reload();
+  void writesSettled().then(() => location.reload());
   return true;
 }
 
@@ -368,7 +369,8 @@ function reloadOnce(force = false) {
   if (!force && Date.now() - last < 10_000) return;
   reloaded = true;
   store.set(RELOAD_KEY, String(Date.now()), session());
-  location.reload();
+  // Let any save still in flight land first (bounded), so the reload can't abort it (QA 016).
+  void writesSettled().then(() => location.reload());
 }
 
 /** After a reload started by an update, report whether the version actually changed. Never retries by itself. */
