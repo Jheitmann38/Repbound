@@ -415,6 +415,36 @@ test('avatar and gear: early and advanced characters, tier locks, selection surv
   };
   const full = (name) => p.screenshot({ path: `${OUT}${name}.png`, fullPage: true, style: '.tabbar { visibility: hidden !important; }' });
   const unlocked = () => p.locator('.cosmetic.unlocked').count();
+  // Stored avatar choices (IndexedDB, not the UI). Reload only after the save committed, as in the QA 016 fix.
+  const storedHidden = () =>
+    p.evaluate(
+      () =>
+        new Promise((resolve, reject) => {
+          const req = indexedDB.open('repbound');
+          req.onerror = () => reject(req.error);
+          req.onsuccess = () => {
+            const db = req.result;
+            const get = db.transaction('meta', 'readonly').objectStore('meta').get('profile');
+            get.onerror = () => reject(get.error);
+            get.onsuccess = () => {
+              db.close();
+              resolve(get.result?.avatar?.hidden ?? []);
+            };
+          };
+        }),
+    );
+  const waitStored = async (expected) => {
+    const until = Date.now() + 5000;
+    let got;
+    while (Date.now() < until) {
+      got = await storedHidden();
+      if (JSON.stringify(got) === JSON.stringify(expected)) return;
+      await p.waitForTimeout(50);
+    }
+    assert.fail(`stored hidden tiers ${JSON.stringify(got)}, expected ${JSON.stringify(expected)}`);
+  };
+  // Close phone preview of the avatar card (QA 022).
+  const hero = (name) => p.locator('.character-card').screenshot({ path: `${OUT}${name}.png`, style: '.tabbar { visibility: hidden !important; }' });
   const importBackup = async (name, text) => {
     writeFileSync(`${OUT}${name}.json`, text);
     await p.goto(base + '#/settings');
@@ -443,16 +473,19 @@ test('avatar and gear: early and advanced characters, tier locks, selection surv
     assert.equal(await p.locator('.effort-row[data-stage="0"]').count(), 12);
     await fits('character fresh 390');
     await full('40-character-fresh-390');
+    await hero('45-avatar-level-1');
 
     // Selection persists across reload.
     const mantle = p.getByRole('checkbox', { name: 'Show Ash Mantle on avatar' });
     await mantle.uncheck();
     await p.getByRole('img', { name: /No gear shown\.$/ }).waitFor();
+    await waitStored([1]);
     await p.reload();
     await p.getByRole('heading', { name: 'Gear' }).waitFor();
     assert.equal(await p.getByRole('checkbox', { name: 'Show Ash Mantle on avatar' }).isChecked(), false);
     assert.equal(await p.locator('svg.avatar').getAttribute('data-worn'), '');
     await p.getByRole('checkbox', { name: 'Show Ash Mantle on avatar' }).check();
+    await waitStored([]);
 
     // Early trained character from an older (schema v3) backup: 12 workouts → level 3, tiers 1–3.
     await importBackup('early-v3', fictionalBackup(12, 3));
@@ -466,18 +499,37 @@ test('avatar and gear: early and advanced characters, tier locks, selection surv
     await fits('character early 390');
     await full('41-character-early-390');
 
+    // Level 8 (Scale Armor) and level 18 (Iron Gauntlets) close previews.
+    await importBackup('level8-v3', fictionalBackup(35, 3));
+    await p.getByRole('img', { name: /^Apprentice, level 8\. Amber aura\. Wearing .*Scale Armor\.$/ }).waitFor();
+    assert.equal(await unlocked(), 5);
+    await hero('46-avatar-level-8');
+    await importBackup('level18-v3', fictionalBackup(85, 3));
+    await p.getByRole('img', { name: /^Iron Adept, level 18\. Steel-blue aura\. Wearing .*Iron Gauntlets\.$/ }).waitFor();
+    assert.equal(await unlocked(), 7);
+    await hero('47-avatar-level-18');
+
     // Advanced: 250 workouts (25,000 workout XP plus milestone quests) → level 51+, Ascendant, all ten tiers.
     await importBackup('advanced-v3', fictionalBackup(250, 3));
     await p.getByRole('img', { name: /^Ascendant, level 5\d\. Radiant gold aura\. Wearing Ash Mantle, .*Star Circlet\.$/ }).waitFor();
     assert.equal(await unlocked(), 10);
     assert.equal(await p.locator('svg.avatar').getAttribute('data-tier'), '10');
+    await hero('48-avatar-level-51');
     // Hide one unlocked piece; it stays hidden after reload and in a fresh backup export.
     await p.getByRole('checkbox', { name: 'Show Cinder Mask on avatar' }).uncheck();
+    await waitStored([2]);
     await p.reload();
     await p.getByRole('heading', { name: 'Gear' }).waitFor();
     assert.equal(await p.getByRole('checkbox', { name: 'Show Cinder Mask on avatar' }).isChecked(), false);
     assert.doesNotMatch(await p.locator('svg.avatar').getAttribute('aria-label'), /Cinder Mask/);
     assert.match(await p.locator('svg.avatar').getAttribute('aria-label'), /Star Circlet/);
+    // Hidden-gear check: hide the wings too; both layers leave the drawing, the rest stays.
+    await p.getByRole('checkbox', { name: 'Show Steel Wings on avatar' }).uncheck();
+    await p.locator('svg.avatar [data-layer="wings-back"]').waitFor({ state: 'detached' });
+    assert.equal(await p.locator('svg.avatar [data-layer="mask"]').count(), 0);
+    assert.equal(await p.locator('svg.avatar [data-layer="circlet"]').count(), 1);
+    await hero('49-avatar-level-51-mask-wings-hidden');
+    await p.getByRole('checkbox', { name: 'Show Steel Wings on avatar' }).check();
     assert.ok(Number(await p.locator('.effort-row[data-group="chest"]').getAttribute('data-stage')) >= 4);
     await p.getByText('How this is calculated').click();
     await p.getByText('Weight, reps and volume don\'t change points: a set is a set.').waitFor();
@@ -494,6 +546,7 @@ test('avatar and gear: early and advanced characters, tier locks, selection surv
     await p.setViewportSize({ width: 320, height: 640 });
     await fits('character advanced light 320');
     await full('44-character-advanced-light-320');
+    await hero('50-avatar-light-320');
     await p.setViewportSize({ width: 390, height: 844 });
 
     // Reduced motion (app setting): the aura doesn't animate.
