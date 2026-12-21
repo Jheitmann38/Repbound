@@ -53,11 +53,16 @@ export interface Exposure {
 
 export const isLoaded = (d: ExerciseDefinition) => d.convention === 'per_dumbbell' || d.convention === 'total';
 
-/** Finished sessions (newest first) that include this exact exercise ID. Variants never merge (Q11). */
-export function exposuresOf(sessions: Session[], exerciseId: string, excludeSessionId?: string): Exposure[] {
+/**
+ * Finished sessions (newest first) that include this exact exercise ID. Variants never merge (Q11).
+ * Progression reads completed and partial ("ended early, save what I did") workouts only. An abandoned
+ * workout never moves the coach either way (F-02), as it already counts for nothing in records, XP and
+ * consistency. Pain is the exception: `includeAbandoned` lets the pain check see a pain stop in any workout.
+ */
+export function exposuresOf(sessions: Session[], exerciseId: string, excludeSessionId?: string, opts: { includeAbandoned?: boolean } = {}): Exposure[] {
   const out: Exposure[] = [];
   const done = sessions
-    .filter((s) => s.id !== excludeSessionId && (s.status === 'completed' || s.status === 'partial' || s.status === 'abandoned'))
+    .filter((s) => s.id !== excludeSessionId && (s.status === 'completed' || s.status === 'partial' || (opts.includeAbandoned === true && s.status === 'abandoned')))
     .sort((a, b) => (b.endedAt ?? b.updatedAt).localeCompare(a.endedAt ?? a.updatedAt));
   for (const s of done) {
     const inst = s.exercises.find((e) => e.exerciseId === exerciseId);

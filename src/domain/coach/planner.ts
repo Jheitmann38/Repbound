@@ -88,7 +88,7 @@ export interface PlanInput {
 
 /** True when the movement's most recent exposure was stopped for pain and the user hasn't cleared it since. */
 export function painFlagged(sessions: Session[], profile: Profile, exerciseId: string): boolean {
-  const last = exposuresOf(sessions, exerciseId).find((e) => e.inst.painStopped);
+  const last = exposuresOf(sessions, exerciseId, undefined, { includeAbandoned: true }).find((e) => e.inst.painStopped); // pain counts from any workout, abandoned included
   if (!last) return false;
   const reviewed = profile.painReviews?.[exerciseId];
   return !reviewed || reviewed < last.endedAt;

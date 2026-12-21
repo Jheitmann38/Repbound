@@ -7,7 +7,7 @@ import { getExercise } from '../../src/domain/exercises.ts';
 import * as S from '../../src/domain/session.ts';
 import {
   assessReadiness, daysBetween, estimateSeconds, isLargeJump, newPRs, computePRs, planSession, planToSession, practiceAdvice,
-  recommend, RULES_VERSION, substitutes, weekStatus, nextTemplate, prefillReps, type ReadinessAssessment,
+  recommend, RULES_VERSION, painFlagged, substitutes, weekStatus, nextTemplate, prefillReps, type ReadinessAssessment,
 } from '../../src/domain/coach/index.ts';
 
 // ---------------------------------------------------------------- fixtures
@@ -438,4 +438,35 @@ test('repeat-last never carries stale coach advice into a manual draft', () => {
   const copy = S.repeatAsDraft(s, 'UTC');
   assert.equal(copy.source, 'manual');
   assert.ok(copy.exercises.every((e) => e.coach === undefined));
+});
+
+// ---------------------------------------------------------------- F-02 (Grok independent review 034): abandoned workouts
+
+test('F-02: an abandoned workout never changes progression; partial workouts and pain safeguards still apply', () => {
+  const eq = kit([12, 15, 16]);
+  const base = [done('2026-03-01', 'db_curl', curl(15, [12, 12, 12]), { form: 'clean' })];
+  const before = recommend(CURL, ctx(base, eq));
+  assert.equal(before.action, 'increase_load');
+  // A later abandoned workout with one short set: same recommendation as without it.
+  const short = done('2026-03-02', 'db_curl', curl(15, [6]), { status: 'abandoned', targetSets: 3 });
+  assert.deepEqual(recommend(CURL, ctx([...base, short], eq)), before);
+  // A later abandoned workout that looks like a breakdown-free top-of-range session can't promote either.
+  const onlyAbandoned = [done('2026-03-01', 'db_curl', curl(15, [12, 12, 12]), { form: 'clean', status: 'abandoned' })];
+  const fresh = recommend(CURL, ctx(onlyAbandoned, eq));
+  assert.deepEqual(fresh, recommend(CURL, ctx([], eq)));
+  assert.equal(fresh.action, 'calibrate');
+  // Two below-range abandoned workouts don't reduce, and a repeated-breakdown pair needs real workouts.
+  const low = [done('2026-03-02', 'db_curl', curl(15, [5, 5, 5]), { status: 'abandoned' }), done('2026-03-03', 'db_curl', curl(15, [5, 5, 5]), { status: 'abandoned' })];
+  assert.deepEqual(recommend(CURL, ctx([...base, ...low], eq)), before);
+  // A valid partial ("ended early, save what I did") still counts: 2 of 3 sets → no progression from the missing set.
+  const partial = done('2026-03-02', 'db_curl', curl(15, [12, 12]), { status: 'partial', targetSets: 3, form: 'clean' });
+  const p = recommend(CURL, ctx([...base, partial], eq));
+  assert.equal(p.action, 'hold');
+  assert.ok(p.reasons.includes('INCOMPLETE_DATA'));
+  // Pain reported in an abandoned workout still excludes the movement from plans until reviewed.
+  const pain = done('2026-03-02', 'db_curl', curl(15, [8]), { status: 'abandoned', painStopped: true });
+  assert.equal(painFlagged([...base, pain], profile(), 'db_curl'), true);
+  const plan = planSession({ profile: profile(), equipment: eq, sessions: [...base, pain], unit: 'lb', readiness: readyCheck, minutes: 45, todayKey: '2026-03-04' });
+  assert.ok(!plan.exercises.some((e) => e.def.id === 'db_curl'));
+  assert.equal(painFlagged([...base, pain], profile({ painReviews: { db_curl: '2026-03-03T00:00:00Z' } }), 'db_curl'), false);
 });
