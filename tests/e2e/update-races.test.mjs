@@ -401,7 +401,22 @@ test('053 restore fails, then recovery by Check for updates alone (no reconnect)
 
 // ---------------------------------------------------------------- 2c. new version fails to install (relay 057, Grok F-056-1)
 
-const INSTALL_FAILED = "The new version didn't download completely, so it wasn't installed.";
+const INSTALL_FAILED = "The download didn't finish, so nothing was installed. Stay online and tap Check for updates again later.";
+/** The whole install-failed message, never a promise about offline use (relay 059). */
+async function expectInstallFailed(page) {
+  await page.getByText(INSTALL_FAILED, { exact: true }).waitFor({ timeout: 20_000 });
+  const shown = await page.locator('.dev-msg').allInnerTexts();
+  assert.deepEqual(shown, [INSTALL_FAILED], 'exactly the neutral message');
+  assert.equal(await page.getByText(/offline/i).count(), 0, 'no offline assurance anywhere on screen');
+}
+/** Polls a page condition that may be async (page.waitForFunction doesn't await a returned promise). */
+async function waitUntil(page, fn, timeout = 20_000) {
+  const end = Date.now() + timeout;
+  while (!(await page.evaluate(fn))) {
+    if (Date.now() > end) throw new Error(`waitUntil timed out: ${fn}`);
+    await page.waitForTimeout(100);
+  }
+}
 /** D is deployed, but one of its shell files fails (HTTP 500), so D's worker can't install. */
 const brokenD = (delay = 0) => (rel) => (rel === 'manifest.webmanifest' ? { status: 500, ...(delay ? { delay } : {}) } : undefined);
 const workerState = (p) =>
@@ -433,13 +448,13 @@ test('057 D fails to install: silent and manual checks say so (no Force advice);
 
   // Manual check (fast failure).
   await page.getByRole('button', { name: 'Check for updates' }).click();
-  await page.getByText(INSTALL_FAILED).waitFor({ timeout: 20_000 });
+  await expectInstallFailed(page);
   assert.equal(await page.getByText("hasn't downloaded yet").count(), 0, 'not misdiagnosed as server-newer');
 
   // Force update directly while D is broken (slow failure): C's registration and caches stay, nothing reloads.
   server.intercept = brokenD(1500);
   await page.getByRole('button', { name: 'Force update and restart' }).click();
-  await page.getByText(INSTALL_FAILED).waitFor({ timeout: 20_000 });
+  await expectInstallFailed(page);
   await page.waitForTimeout(2000);
   const after = await workerState(page);
   assert.deepEqual({ ...after, active: undefined }, { ...cState, active: undefined }, 'C registration kept, nothing waiting, no marker');
@@ -474,7 +489,7 @@ test('057 first install fails: honest "not registered", Check says install faile
   await page.getByTestId('dev-service-worker').filter({ hasText: /^not registered$/ }).waitFor({ timeout: 20_000 });
   assert.equal((await workerState(page)).present, false);
   await page.getByRole('button', { name: 'Check for updates' }).click();
-  await page.getByText(INSTALL_FAILED).waitFor({ timeout: 20_000 });
+  await expectInstallFailed(page); // first failure: there is no offline copy, so nothing may promise one
   await page.getByTestId('dev-service-worker').filter({ hasText: /^not registered$/ }).waitFor({ timeout: 10_000 });
   assert.equal((await workerState(page)).present, false, 'no stale registration claim');
   assert.equal(page.loads, 0);
@@ -482,7 +497,7 @@ test('057 first install fails: honest "not registered", Check says install faile
   server.intercept = undefined;
   await page.getByRole('button', { name: 'Check for updates' }).click();
   await page.getByText(/You have the latest version\.|An update is ready to install\./).waitFor({ timeout: 20_000 });
-  await page.waitForFunction(async () => !!(await navigator.serviceWorker.getRegistration())?.active, null, { timeout: 20_000 });
+  await waitUntil(page, async () => !!(await navigator.serviceWorker.getRegistration())?.active);
   await page.waitForFunction(() => !!navigator.serviceWorker.controller, null, { timeout: 20_000 });
   await opensOffline(context);
   assert.equal(page.loads, 0);

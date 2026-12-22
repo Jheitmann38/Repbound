@@ -68,6 +68,8 @@
 - [x] F-06 follow-up (relay 041): nearest listed weight within 1.5%, ties to the lighter, order-independent; coach-1.2.1; accepted (relay 044, 045)
 - [x] Backup hardening from Grok 040 (relay 045, `003fb30`): validate `restTimer` shape (a malformed `endsAt` would show "NaN:NaN"), session timestamps/timezone/title, unknown exercise IDs, set side/convention, equipment kind/band label, huge or fractional reps
 - [x] Review blind spots (relay 045): failed-save tests with retry, privacy audit `<img>`/`<iframe>`/`srcSet` scan, dialog focus and announcements (`152e290`); 52/104-week benchmark (`scripts/benchmark.mjs`)
+- [x] Install-failed message promises nothing about offline use (relay 059; false after a failed first install)
+- [ ] Test hygiene: three more `page.waitForFunction(async …)` waits pass at once (`update-races` 317 and 361, `hardening` 441); replace with polling, separate commit
 - [x] Restarts and updates never discard a failed save (relay 047, Q19): live unsaved-record check before and after waiting, on every app-initiated reload and update; regression tests
 - [x] Update races (relay 051, Grok 050): bounded registration wait and coalesced checks with final result shown; Force update repair re-checks workout/saves and restores the worker, no cache deletion; another tab's update → plain gated Restart notice, `restart-needed` diagnosis; unit `update-logic` 20, e2e `update-races` 6
 - [x] Failed worker restore after a stopped Force update (relay 053): retry, honest status and warning, verified re-registration and recovery on check/reconnect/foreground; e2e `update-races` 053 (3)

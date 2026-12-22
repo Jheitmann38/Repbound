@@ -279,7 +279,9 @@ const MESSAGES: Record<CheckResult, UpdateMessage> = {
   'up-to-date': { kind: 'success', text: 'You have the latest version.' },
   'update-ready': { kind: 'info', text: 'An update is ready to install.' },
   'restart-needed': { kind: 'info', text: 'A newer version is already installed on this device. Tap Restart to use it.' },
-  'install-failed': { kind: 'error', text: "The new version didn't download completely, so it wasn't installed. This version still works, offline too. Try Check for updates again later." },
+  // Shared by a failed update and a failed first install, so it promises nothing about offline use (relay 059):
+  // after a failed first install the app has no offline copy at all.
+  'install-failed': { kind: 'error', text: "The download didn't finish, so nothing was installed. Stay online and tap Check for updates again later." },
   'server-newer': { kind: 'info', text: 'A newer version is on the server but hasn\'t downloaded yet. Use "Force update and restart".' },
   offline: { kind: 'error', text: "You're offline. Connect to the internet and try again." },
   timeout: { kind: 'error', text: 'The update check timed out. Try again on a better connection.' },
