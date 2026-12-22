@@ -255,6 +255,150 @@ test('051-2 a save fails during Force update\'s check: nothing removed; after Tr
   await context.close();
 });
 
+// ---------------------------------------------------------------- 2b. worker can't be registered again (relay 053)
+
+/** Pauses Force update right after the real unregister, and rejects the next `rejects` register calls. */
+const hookWorker = (p, rejects) =>
+  p.evaluate((n) => {
+    window.__rejects = n;
+    window.__registerCalls = 0;
+    window.__paused = false;
+    window.__release = new Promise((r) => (window.__doRelease = r));
+    const unregister = ServiceWorkerRegistration.prototype.unregister;
+    ServiceWorkerRegistration.prototype.unregister = async function () {
+      const v = await unregister.call(this);
+      window.__paused = true;
+      await window.__release;
+      return v;
+    };
+    const register = ServiceWorkerContainer.prototype.register;
+    ServiceWorkerContainer.prototype.register = function (...args) {
+      window.__registerCalls++;
+      if (window.__rejects > 0) {
+        window.__rejects--;
+        return Promise.reject(new TypeError('test: register rejected'));
+      }
+      return register.apply(this, args);
+    };
+  }, rejects);
+const liveRegistration = (p) =>
+  p.evaluate(async () => {
+    const r = await navigator.serviceWorker.getRegistration();
+    return { present: !!r, active: !!r?.active, marker: sessionStorage.getItem('repbound.update.pending') };
+  });
+async function opensOffline(context) {
+  await context.setOffline(true);
+  const off = await context.newPage();
+  try {
+    await off.goto(base);
+    await off.getByRole('navigation').waitFor({ timeout: 10_000 });
+  } finally {
+    await off.close();
+    await context.setOffline(false);
+  }
+}
+const LOST = 'The update stopped. The app may not reopen offline. Keep it open, reconnect and tap Check for updates.';
+
+async function pausedRepairThenWorkout(page) {
+  server.intercept = serverOnly(0); // version.json says D; the worker is still C
+  await devMenu(page);
+  await page.getByRole('button', { name: 'Force update and restart' }).click();
+  await page.waitForFunction(() => window.__paused === true, null, { timeout: 20_000 }); // unregistered, paused
+  await startWorkout(page);
+  await page.evaluate(() => window.__doRelease());
+}
+
+test('053 first re-register rejected (ChatGPT repro): retried, worker back, opens offline, workout intact, no reload', async () => {
+  const context = await newContext();
+  const page = await installed(context);
+  await hookWorker(page, 1);
+  await pausedRepairThenWorkout(page);
+  await page.waitForFunction(() => window.__registerCalls >= 2, null, { timeout: 15_000 });
+  await page.waitForFunction(async () => !!(await navigator.serviceWorker.getRegistration())?.active, null, { timeout: 20_000 });
+  assert.deepEqual(await liveRegistration(page), { present: true, active: true, marker: null });
+  await page.getByRole('heading', { name: 'Manual workout' }).waitFor();
+  assert.equal(await page.getByText(LOST).count(), 0, 'no offline warning: the worker is back');
+  await opensOffline(context);
+  assert.equal(page.loads, 0, 'no surprise reload');
+  server.intercept = undefined;
+  await endWorkout(page);
+  await context.close();
+});
+
+test('053 restore fails: clear warning, no reload or marker, workout and save warning intact; recovers on reconnect and on Check', async () => {
+  const context = await newContext();
+  const page = await installed(context);
+  await hookWorker(page, 99); // every register call fails until allowed
+  server.intercept = serverOnly(0);
+  await devMenu(page);
+  await page.getByRole('button', { name: 'Force update and restart' }).click();
+  await page.waitForFunction(() => window.__paused === true, null, { timeout: 20_000 });
+  // While the worker is gone: a workout starts and a save fails.
+  await startWorkout(page);
+  await tab(page, 'Settings');
+  await failSaves(page);
+  await page.getByRole('radio', { name: 'kg', exact: true }).click();
+  await warning(page).waitFor();
+  await page.evaluate(() => window.__doRelease());
+  await page.getByRole('alert').filter({ hasText: LOST }).waitFor({ timeout: 15_000 });
+  await page.waitForTimeout(1500);
+  assert.ok((await page.evaluate(() => window.__registerCalls)) >= 2, 'restore was tried (and retried)');
+  assert.deepEqual(await liveRegistration(page), { present: false, active: false, marker: null }, 'honest: no registration, no repair marker');
+  assert.equal(page.loads, 0, 'no reload');
+  await warning(page).getByRole('button', { name: 'Try again' }).waitFor(); // save warning kept, separately
+  await devMenu(page);
+  assert.equal(await page.getByTestId('dev-service-worker').innerText(), 'not registered', 'status not stale');
+  // A manual check while registering still fails keeps the offline warning (no generic error, no stale "active").
+  await page.getByRole('button', { name: 'Check for updates' }).click();
+  await page.getByText(LOST).waitFor({ timeout: 15_000 });
+  assert.equal(page.loads, 0);
+
+  // Recovery on reconnect: the worker can be registered again and the app is back online.
+  server.intercept = undefined; // C served normally
+  await page.evaluate(() => (window.__rejects = 0));
+  await context.setOffline(true);
+  await context.setOffline(false); // "online" event
+  await page.waitForFunction(async () => !!(await navigator.serviceWorker.getRegistration())?.active, null, { timeout: 20_000 });
+  await page.getByText(LOST).waitFor({ state: 'detached', timeout: 15_000 });
+  assert.deepEqual(await liveRegistration(page), { present: true, active: true, marker: null });
+  await opensOffline(context);
+  // A manual check now works and shows a real result.
+  await page.getByRole('button', { name: 'Check for updates' }).click();
+  await page.getByText(/You have the latest version\.|A newer version is already installed/).waitFor({ timeout: 20_000 });
+  assert.notEqual(await page.getByTestId('dev-service-worker').innerText(), 'not registered');
+  // Workout and the unsaved change are untouched; retry stores it.
+  await allowSaves(page);
+  await tab(page, 'Train');
+  await page.getByRole('heading', { name: 'Manual workout' }).waitFor();
+  await warning(page).getByRole('button', { name: 'Try again' }).click();
+  await page.getByRole('status').filter({ hasText: 'Saved. Your last change is stored on this device.' }).waitFor();
+  assert.equal(await unitStored(page), 'kg');
+  assert.equal(page.loads, 0, 'zero surprise reloads throughout');
+  await endWorkout(page);
+  await context.close();
+});
+
+test('053 restore fails, then recovery by Check for updates alone (no reconnect)', async () => {
+  const context = await newContext();
+  const page = await installed(context);
+  await hookWorker(page, 2); // the restore's two attempts fail; later calls work
+  await pausedRepairThenWorkout(page);
+  await page.getByRole('alert').filter({ hasText: LOST }).waitFor({ timeout: 15_000 });
+  assert.deepEqual(await liveRegistration(page), { present: false, active: false, marker: null });
+  server.intercept = undefined;
+  await devMenu(page);
+  await page.getByRole('button', { name: 'Check for updates' }).click();
+  await page.getByText(/You have the latest version\.|A newer version is already installed/).waitFor({ timeout: 20_000 });
+  assert.equal(await page.getByText(LOST).count(), 0);
+  assert.deepEqual(await liveRegistration(page), { present: true, active: true, marker: null });
+  await opensOffline(context);
+  await page.getByRole('button', { name: 'Check for updates' }).click(); // a second check also works
+  await page.getByText(/You have the latest version\.|A newer version is already installed/).waitFor({ timeout: 20_000 });
+  assert.equal(page.loads, 0);
+  await endWorkout(page);
+  await context.close();
+});
+
 // ---------------------------------------------------------------- 3. another tab installs a newer controller
 
 test('051-3 first control is not an update: no restart notice on a first visit', async () => {

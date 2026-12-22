@@ -18,7 +18,7 @@
 import { APP_VERSION } from './version.ts';
 import { onUnsavedChange, requestUnsavedAttention, unsavedCount, waitForWrites, writesInFlight } from './data/writes.ts';
 import { createReloadGate, type ReloadOutcome } from './reloadGate.ts';
-import { classifyControllerChange, createCheckCoalescer, diagnose, runRepair, waitBounded, type RepairBlock } from './updateLogic.ts';
+import { classifyControllerChange, createCheckCoalescer, diagnose, restoreWithRetry, runRepair, waitBounded, type RepairBlock } from './updateLogic.ts';
 
 export type CheckResult = 'up-to-date' | 'update-ready' | 'restart-needed' | 'server-newer' | 'offline' | 'timeout' | 'error' | 'unsupported';
 
@@ -313,11 +313,13 @@ async function runCheck(): Promise<CheckResult> {
  */
 export const checkForUpdates = createCheckCoalescer<CheckResult>(runCheck, {
   manualStart: () => setState({ busy: 'checking', message: undefined }),
-  announce: (result) => setState({ message: MESSAGES[result] }),
+  // While the worker is still missing, a failed check keeps the offline warning instead of a generic error.
+  announce: (result) => setState({ message: registrationLost && CHECK_ERRORS.includes(result) ? REGISTRATION_LOST : MESSAGES[result] }),
 });
 
 function autoCheck() {
-  if (Date.now() - lastAuto < AUTO_CHECK_MIN_GAP) return;
+  // After a failed restore, try again on every chance (back online, back in the foreground), not once a minute.
+  if (!registrationLost && Date.now() - lastAuto < AUTO_CHECK_MIN_GAP) return;
   lastAuto = Date.now();
   void checkForUpdates({ silent: true });
 }
@@ -369,6 +371,10 @@ const REPAIR_HELD: Record<RepairBlock, UpdateMessage> = {
   unsaved: UNSAVED_UPDATE,
 };
 const REPAIR_FAILED: UpdateMessage = { kind: 'error', text: "The update didn't start. Keep the app open while online and try again." };
+/** Shown while the page has no service-worker registration after a stopped repair (relay 053). */
+const REGISTRATION_LOST: UpdateMessage = { kind: 'error', text: 'The update stopped. The app may not reopen offline. Keep it open, reconnect and tap Check for updates.' };
+/** True after a stopped repair couldn't register the worker again. Cleared only once a real registration is active. */
+let registrationLost = false;
 
 /** Live reasons not to remove or reload anything right now. */
 function blockedNow(): RepairBlock | null {
@@ -408,10 +414,13 @@ export async function forceUpdate(): Promise<boolean> {
     blocked: blockedNow,
     waitForWrites,
     unregister: () => registration.unregister(),
-    restore: async () => {
-      const again = await navigator.serviceWorker.register(swUrl, { scope: './' });
-      adopt(again);
-    },
+    restore: () =>
+      restoreWithRetry(async () => {
+        forgetRegistration();
+        const again = await register();
+        if (!again) throw new Error('register failed');
+        await waitForActive(again);
+      }),
     setMarker: () => {
       const pending: Pending = { fromVersion: APP_VERSION, ...(state.installed.build ? { fromBuild: state.installed.build } : {}), at: Date.now(), mode: 'repair' };
       store.set(PENDING_KEY, JSON.stringify(pending), session());
@@ -421,8 +430,14 @@ export async function forceUpdate(): Promise<boolean> {
   });
   if (res.outcome === 'reloaded') return true;
   const block = res.outcome === 'workout' || res.outcome === 'saving' || res.outcome === 'unsaved' ? res.outcome : undefined;
-  setState({ busy: undefined, message: res.touched && !res.restored ? REPAIR_FAILED : block ? REPAIR_HELD[block] : REPAIR_FAILED });
-  if (block === 'unsaved') requestUnsavedAttention();
+  if (res.touched && !res.restored) {
+    // The worker is gone and couldn't be put back: say so plainly, drop stale references, recover on the next
+    // check, reconnect or return to the app. Nothing reloads; the workout and any save warning stay as they are.
+    registrationLost = true;
+    forgetRegistration();
+    setState({ busy: undefined, message: REGISTRATION_LOST });
+  } else setState({ busy: undefined, message: block ? REPAIR_HELD[block] : REPAIR_FAILED });
+  if (block === 'unsaved') requestUnsavedAttention(); // the save warning comes back separately
   return false;
 }
 
@@ -536,12 +551,58 @@ function register(): Promise<ServiceWorkerRegistration | undefined> {
   return p;
 }
 
-/** The registration, waiting (bounded) if it is still starting; tries again once if the last attempt failed. */
+/** Drops references to a registration that may no longer exist, so nothing reuses it. */
+function forgetRegistration() {
+  reg = undefined;
+  regPromise = undefined;
+  setState({ registered: false, waiting: false, installing: false });
+}
+
+/** Resolves once r has an active worker (so the app can open offline), bounded. */
+function waitForActive(r: ServiceWorkerRegistration): Promise<void> {
+  if (r.active) return Promise.resolve();
+  const w = r.installing ?? r.waiting;
+  if (!w) return Promise.reject(new Error('no-worker'));
+  return withTimeout(
+    new Promise<void>((resolve, reject) => {
+      const done = () => {
+        if (r.active || w.state === 'activated') resolve();
+        else if (w.state === 'redundant') reject(new Error('worker-redundant'));
+      };
+      w.addEventListener('statechange', done);
+      done();
+    }),
+    TIMEOUTS.install,
+    'install',
+  );
+}
+
+/**
+ * The live registration, verified with the browser (a held reference may have been unregistered), waiting
+ * (bounded) if it is still starting, and registering again if it is missing or the last attempt failed.
+ */
 async function ensureRegistration(): Promise<ServiceWorkerRegistration | undefined> {
-  if (reg) return reg;
   if (!initialized) return undefined;
-  const r = await waitBounded(register(), TIMEOUTS.register);
-  if (r && !installedRead) await readInstalledBuild(); // registration recovered after an earlier failure
+  if (reg) {
+    const live = await navigator.serviceWorker.getRegistration().catch(() => undefined);
+    if (live) {
+      if (live !== reg) adopt(live);
+      if (!registrationLost) return live;
+    } else forgetRegistration(); // stale: unregistered under us
+  }
+  const r = reg ?? (await waitBounded(register(), TIMEOUTS.register));
+  if (!r) return undefined;
+  if (registrationLost) {
+    // Recovered only when a worker is active again, so the app really opens offline.
+    try {
+      await waitForActive(r);
+    } catch {
+      return undefined;
+    }
+    registrationLost = false;
+    if (state.message === REGISTRATION_LOST) setState({ message: undefined });
+  }
+  if (!installedRead) await readInstalledBuild(); // registration recovered after an earlier failure
   return r;
 }
 

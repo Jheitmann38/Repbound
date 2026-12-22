@@ -218,3 +218,20 @@ test('051 diagnosis: server-only update (worker unchanged) → server-newer; wai
   assert.equal(diagnose({ waiting: false, page: C, controller: C, server: C }), 'up-to-date');
   assert.equal(diagnose({ waiting: false, page: C }), 'up-to-date');
 });
+
+test('053 restore: retried once after a failure; both failing rejects (reported as not restored)', async () => {
+  const { restoreWithRetry } = await import('../../src/updateLogic.ts');
+  let calls = 0;
+  await restoreWithRetry(async () => {
+    if (++calls === 1) throw new Error('first register rejected');
+  }, 2, 1);
+  assert.equal(calls, 2, 'second attempt succeeded');
+  calls = 0;
+  await assert.rejects(
+    restoreWithRetry(async () => {
+      calls++;
+      throw new Error('rejected');
+    }, 2, 1),
+  );
+  assert.equal(calls, 2, 'bounded: no endless retries');
+});

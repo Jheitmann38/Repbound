@@ -121,6 +121,21 @@ export async function runRepair(d: RepairDeps, writeWaitMs = 2000): Promise<Repa
   return { outcome: out, touched: true, restored: await restore() };
 }
 
+/** Runs fn up to `attempts` times, pausing between tries. Rejects with the last error. */
+export async function restoreWithRetry(fn: () => Promise<unknown>, attempts = 2, pauseMs = 500): Promise<void> {
+  let last: unknown;
+  for (let i = 0; i < attempts; i++) {
+    try {
+      await fn();
+      return;
+    } catch (e) {
+      last = e;
+      if (i < attempts - 1) await new Promise((r) => setTimeout(r, pauseMs));
+    }
+  }
+  throw last;
+}
+
 // ---------------------------------------------------------------- controller changes
 
 export interface Build {
