@@ -6,6 +6,7 @@ import { mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { startServer } from '../../scripts/serve.mjs';
+import { waitUntil } from './wait.mjs';
 
 const OUT = fileURLToPath(new URL('../../test-results/', import.meta.url));
 mkdirSync(OUT, { recursive: true });
@@ -71,6 +72,13 @@ const failWrites = (page, mode, after = 0, only) =>
     P.put = wrap(window.__put);
     P.delete = wrap(window.__delete);
   }, [mode, after, only]);
+/** Runs in the page: true when session `id` is no longer in IndexedDB. */
+const sessionAbsent = async (id) => {
+  const db = await new Promise((r) => { const q = indexedDB.open('repbound'); q.onsuccess = () => r(q.result); });
+  const ids = await new Promise((r) => { const q = db.transaction('sessions').objectStore('sessions').getAllKeys(); q.onsuccess = () => r(q.result); });
+  db.close();
+  return !ids.includes(id);
+};
 const restoreWrites = (page) => page.evaluate(() => { IDBObjectStore.prototype.put = window.__put; IDBObjectStore.prototype.delete = window.__delete; });
 const tab = (page, name) => page.getByRole('navigation').getByRole('link', { name: new RegExp(`^${name}`) }).click(); // "Train workout in progress" during a workout
 const importFile = async (page, json) => {
@@ -438,14 +446,11 @@ test('047: A and B fail, only B is stored on retry: A still blocks restart; B ke
   await restoreWrites(page);
   await failWrites(page, 'generic', 0, 'meta'); // settings keep failing; workouts can be stored
   await warning.getByRole('button', { name: 'Try again' }).click();
-  await page.waitForFunction(async () => {
-    const db = await new Promise((r) => { const q = indexedDB.open('repbound'); q.onsuccess = () => r(q.result); });
-    const ids = await new Promise((r) => { const q = db.transaction('sessions').objectStore('sessions').getAllKeys(); q.onsuccess = () => r(q.result); });
-    db.close();
-    return !ids.includes('other');
-  });
+  // The partial retry deletes B now, while A keeps failing (polled and awaited; relay 063).
+  await waitUntil(page, sessionAbsent, 10_000, 'other');
   await warning.waitFor(); // A still unsaved
-  assert.equal(await unitStored(page), 'lb');
+  assert.ok(await page.evaluate(sessionAbsent, 'other'), 'B is gone from IndexedDB before writes are restored');
+  assert.equal(await unitStored(page), 'lb', 'A still failing, not stored');
   await devMenu(page);
   await page.getByRole('button', { name: 'Restart app' }).click();
   await page.getByText("so the app didn't restart").waitFor();

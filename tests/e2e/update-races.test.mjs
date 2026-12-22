@@ -15,6 +15,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { startServer } from '../../scripts/serve.mjs';
+import { waitUntil } from './wait.mjs';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const OUT = `${ROOT}test-results/update-races/`;
@@ -314,7 +315,7 @@ test('053 first re-register rejected (ChatGPT repro): retried, worker back, open
   await hookWorker(page, 1);
   await pausedRepairThenWorkout(page);
   await page.waitForFunction(() => window.__registerCalls >= 2, null, { timeout: 15_000 });
-  await page.waitForFunction(async () => !!(await navigator.serviceWorker.getRegistration())?.active, null, { timeout: 20_000 });
+  await waitUntil(page, async () => !!(await navigator.serviceWorker.getRegistration())?.active); // awaited, polled (063)
   assert.deepEqual(await liveRegistration(page), { present: true, active: true, marker: null });
   await page.getByRole('heading', { name: 'Manual workout' }).waitFor();
   assert.equal(await page.getByText(LOST).count(), 0, 'no offline warning: the worker is back');
@@ -358,7 +359,7 @@ test('053 restore fails: clear warning, no reload or marker, workout and save wa
   await page.evaluate(() => (window.__rejects = 0));
   await context.setOffline(true);
   await context.setOffline(false); // "online" event
-  await page.waitForFunction(async () => !!(await navigator.serviceWorker.getRegistration())?.active, null, { timeout: 20_000 });
+  await waitUntil(page, async () => !!(await navigator.serviceWorker.getRegistration())?.active); // awaited, polled (063)
   await page.getByText(LOST).waitFor({ state: 'detached', timeout: 15_000 });
   assert.deepEqual(await liveRegistration(page), { present: true, active: true, marker: null });
   await opensOffline(context);
@@ -408,14 +409,6 @@ async function expectInstallFailed(page) {
   const shown = await page.locator('.dev-msg').allInnerTexts();
   assert.deepEqual(shown, [INSTALL_FAILED], 'exactly the neutral message');
   assert.equal(await page.getByText(/offline/i).count(), 0, 'no offline assurance anywhere on screen');
-}
-/** Polls a page condition that may be async (page.waitForFunction doesn't await a returned promise). */
-async function waitUntil(page, fn, timeout = 20_000) {
-  const end = Date.now() + timeout;
-  while (!(await page.evaluate(fn))) {
-    if (Date.now() > end) throw new Error(`waitUntil timed out: ${fn}`);
-    await page.waitForTimeout(100);
-  }
 }
 /** D is deployed, but one of its shell files fails (HTTP 500), so D's worker can't install. */
 const brokenD = (delay = 0) => (rel) => (rel === 'manifest.webmanifest' ? { status: 500, ...(delay ? { delay } : {}) } : undefined);
