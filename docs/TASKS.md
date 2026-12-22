@@ -77,6 +77,7 @@
 - [x] Owner: iPhone script on live alpha.4 (relay 066): steps 0–6, 11, 12 pass; build not verified; 9 text size doesn't follow Larger Text (limitation, no overlap)
 - [ ] Owner: iPhone step 10 VoiceOver (marked ⚠ without details in 066), with the End workout sheet check
 - [x] Developer menu: a tap burst after the fifth version tap presses nothing (no restart, update, check, copy or navigation) until taps stop for 0.8 s; build shown in Settings → About; touch regression at phone sizes (relay 067)
+- [x] Developer menu: a press begun in the lockout never acts on release, held by touch or mouse, one or two fingers; cancel/lost focus recover; deliberate use afterwards acts once (relay 071, Grok F-070-1; simulated in Chromium, real iPhone pending)
 - [ ] Release candidate build and owner approval to publish
 
 ## QA status (Phase 4 audit 2026-12-21; details in `QA-AUDIT.md`)

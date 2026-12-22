@@ -14,7 +14,7 @@ For the owner, on the iPhone that already has Repbound installed. About 20 minut
 - ⚠ 9 Larger Text: nothing overlapped, but the app's text size did not change. Recorded as a limitation of the installed web app, not a pass for text scaling.
 - ⚠ 10 VoiceOver: marked ⚠ with no details. **Still pending**: needs a re-run with notes (including the **End workout** sheet check below).
 - Skipped by design: 7 (second export) and 8 (restore; done in relay 035, never repeat on real data).
-- Incident: tapping the version six times opened the Developer menu on the fifth tap, and the sixth landed on **Restart app** (an unexpected restart, no data loss reported). Fixed on `relay-dev` in relay 067 (the menu ignores taps until a tap burst stops); not live yet.
+- Incident: tapping the version six times opened the Developer menu on the fifth tap, and the sixth landed on **Restart app** (an unexpected restart, no data loss reported). Addressed on `relay-dev` in relay 067 (the menu ignores taps until a tap burst stops) and relay 071 (a press held from inside that pause no longer acts on release); simulated in Chromium only, not yet tried on the iPhone, not live yet.
 
 **Still to do:** step 10 (VoiceOver) with notes. With VoiceOver on, also open **End workout** in a workout: the reading should stay inside the sheet, and after closing it should return to the button. Step 1's build can now be read in Settings → About without opening the Developer menu (`relay-dev` and later).
 

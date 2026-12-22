@@ -35,10 +35,21 @@ async function copyText(text: string): Promise<boolean> {
 }
 
 /**
- * Tap-burst guard (relay 067). The menu opens on the fifth quick tap on the version number, so a sixth tap can land
- * on this screen as it appears, maybe on Restart. After a tap entry, every tap and click anywhere is swallowed until
- * taps have stopped for DEV_QUIET_MS, wherever they land and however the page scrolls or moves. Then the screen works
+ * Tap-burst guard (relay 067, hold fix 071). The menu opens on the fifth quick tap on the version number, so a sixth
+ * tap can land on this screen as it appears, maybe on Restart. After a tap entry the menu is guarded: every tap and
+ * click anywhere is swallowed, wherever it lands and however the page scrolls or moves. It arms only once no finger or
+ * mouse button is down AND nothing has been pressed, released or clicked for DEV_QUIET_MS. Then the screen works
  * normally. Opening the menu any other way (a link, the address) needs no pause.
+ *
+ * 071 (Grok F-070-1): a press begun while guarded and held past the quiet time used to arm the menu mid-press, so its
+ * release clicked the button under it. Now:
+ * - The menu never arms while any press is down (several fingers included). Each release restarts the quiet time.
+ * - A press that began while guarded can never act on release, even if the menu armed in between (after a lost
+ *   release, lost focus or the app going to the background): its pointer click is swallowed. Only a press that
+ *   begins after arming acts.
+ * - No stuck menu: a cancelled press (pointercancel/touchcancel, e.g. the page scrolled), lost focus, the page being
+ *   hidden, a mouse moving with no button down, or a new first touch clear presses whose release we never saw.
+ * - Keyboard clicks (detail 0) are swallowed only while guarded; after arming they always work.
  */
 export const DEV_QUIET_MS = 800;
 let tapEntryAt = 0;
@@ -46,30 +57,143 @@ let tapEntryAt = 0;
 export function noteDevTapEntry() {
   tapEntryAt = Date.now();
 }
-const BURST_EVENTS = ['pointerdown', 'touchstart', 'mousedown', 'click'] as const;
+const GUARD_EVENTS = [
+  'pointerdown',
+  'pointerup',
+  'pointercancel',
+  'pointermove',
+  'touchstart',
+  'touchend',
+  'touchcancel',
+  'mousedown',
+  'mouseup',
+  'mousemove',
+  'click',
+  'dblclick',
+  'contextmenu',
+] as const;
 function useTapBurstGuard(): boolean {
   const [armed, setArmed] = useState(() => Date.now() - tapEntryAt >= DEV_QUIET_MS);
   useEffect(() => {
-    if (armed) return;
+    let isArmed = Date.now() - tapEntryAt >= DEV_QUIET_MS;
+    if (isArmed) return; // opened by link or address: nothing to guard
+    // Presses down now, for arming (any press holds the guard).
+    const down = new Map<number, string>(); // pointer id -> pointer type
+    let touches = 0;
+    let mouseDown = false;
+    // Presses that began while guarded and are not released yet: their release must never act.
+    const tainted = new Map<number, string>();
+    let mouseTainted = false;
+    let swallowClick = false; // the next pointer click is the release of a press begun while guarded
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const pressed = () => down.size > 0 || touches > 0 || mouseDown;
     const arm = () => {
+      if (isArmed || pressed()) return; // still pressed: its release restarts the quiet time
+      isArmed = true;
       tapEntryAt = 0;
       setArmed(true);
     };
-    let timer = setTimeout(arm, Math.max(0, DEV_QUIET_MS - (Date.now() - tapEntryAt)));
-    const onActivity = (e: Event) => {
-      if (e.type === 'click') {
-        e.preventDefault(); // no link navigation
-        e.stopPropagation(); // no button handler
-      }
+    const restart = (ms = DEV_QUIET_MS) => {
+      if (isArmed) return;
       clearTimeout(timer);
-      timer = setTimeout(arm, DEV_QUIET_MS);
+      timer = setTimeout(arm, ms);
     };
-    for (const t of BURST_EVENTS) window.addEventListener(t, onActivity, { capture: true });
+    const dropType = (m: Map<number, string>, keep: (type: string) => boolean) => {
+      for (const [id, type] of m) if (!keep(type)) m.delete(id);
+    };
+    /** Forget presses whose release we never saw (for arming only; their release is still swallowed). */
+    const clearDown = () => {
+      down.clear();
+      touches = 0;
+      mouseDown = false;
+      restart();
+    };
+    const swallow = (e: Event) => {
+      e.preventDefault(); // no link navigation or context menu
+      e.stopPropagation(); // no button handler
+    };
+    const onEvent = (e: Event) => {
+      switch (e.type) {
+        case 'click':
+        case 'dblclick':
+        case 'contextmenu': {
+          if (!isArmed) {
+            swallow(e);
+            restart();
+          } else if (swallowClick && (e as MouseEvent).detail !== 0) {
+            swallow(e); // the release of a press begun while guarded
+          } else if (e.type === 'contextmenu' && (tainted.size > 0 || mouseTainted)) {
+            swallow(e); // a long press begun while guarded
+          }
+          return;
+        }
+        case 'pointerdown': {
+          const pe = e as PointerEvent;
+          // A primary pointer is a first contact: an earlier pointer of that type still held is a lost release.
+          if (pe.isPrimary) {
+            dropType(down, (t) => t !== pe.pointerType);
+            dropType(tainted, (t) => t !== pe.pointerType);
+          }
+          down.set(pe.pointerId, pe.pointerType);
+          if (!isArmed) tainted.set(pe.pointerId, pe.pointerType);
+          if (isArmed && tainted.size === 0 && !mouseTainted) swallowClick = false; // a deliberate new press
+          break;
+        }
+        case 'pointerup':
+        case 'pointercancel': {
+          const id = (e as PointerEvent).pointerId;
+          down.delete(id);
+          if (tainted.delete(id) && e.type === 'pointerup') swallowClick = true;
+          break;
+        }
+        case 'touchstart':
+        case 'touchend':
+        case 'touchcancel':
+          touches = (e as TouchEvent).touches.length;
+          if (touches === 0) dropType(down, (t) => t === 'mouse'); // no finger is down
+          break;
+        case 'mousedown':
+          mouseDown = true;
+          if (!isArmed) mouseTainted = true;
+          break;
+        case 'mouseup':
+          mouseDown = false;
+          if (mouseTainted) {
+            mouseTainted = false;
+            swallowClick = true;
+          }
+          break;
+        case 'pointermove':
+        case 'mousemove': {
+          // Only a mouse moving with no button down tells us anything: it recovers a release we never saw.
+          const pe = e as PointerEvent;
+          const isMouse = e.type === 'mousemove' || pe.pointerType === 'mouse';
+          if (isMouse && pe.buttons === 0 && (mouseDown || mouseTainted || [...down.values(), ...tainted.values()].includes('mouse'))) {
+            mouseDown = false;
+            mouseTainted = false;
+            dropType(down, (t) => t !== 'mouse');
+            dropType(tainted, (t) => t !== 'mouse');
+            restart();
+          }
+          return; // movement alone doesn't extend the quiet time
+        }
+      }
+      restart();
+    };
+    const onHidden = () => {
+      if (document.visibilityState === 'hidden') clearDown();
+    };
+    restart(Math.max(0, DEV_QUIET_MS - (Date.now() - tapEntryAt)));
+    for (const t of GUARD_EVENTS) window.addEventListener(t, onEvent, { capture: true });
+    window.addEventListener('blur', clearDown);
+    document.addEventListener('visibilitychange', onHidden);
     return () => {
       clearTimeout(timer);
-      for (const t of BURST_EVENTS) window.removeEventListener(t, onActivity, { capture: true });
+      for (const t of GUARD_EVENTS) window.removeEventListener(t, onEvent, { capture: true });
+      window.removeEventListener('blur', clearDown);
+      document.removeEventListener('visibilitychange', onHidden);
     };
-  }, [armed]);
+  }, []);
   return armed;
 }
 
