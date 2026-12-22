@@ -1,0 +1,366 @@
+// Relay 051 (Q17/Q19): update races, with real builds served like a deploy. Fictional data only.
+//  1. Registration: a manual check while registration is delayed or has failed shows the real final result,
+//     clears stale errors, and recovers.
+//  2. Force update with a newer version.json but an unchanged worker (a server-only update), with version.json
+//     delayed: a workout started, or a save that fails, during the check → no unregister, no cache deletion, no
+//     repair marker, no reload, and the app still opens offline. After Try again, the repair runs.
+//  3. Another tab installs a newer controller: clean, unsaved and workout tabs each get a plain Restart notice and
+//     never navigate by themselves. Controller, displayed build and navigation are observed separately.
+//     Covers first control (no notice), a new version, and a new build of the same version.
+import { after, before, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright';
+import { startServer } from '../../scripts/serve.mjs';
+
+const ROOT = fileURLToPath(new URL('../../', import.meta.url));
+const OUT = `${ROOT}test-results/update-races/`;
+mkdirSync(OUT, { recursive: true });
+const C = { version: '9.9.0-test.r1', dir: `${OUT}build-c/` };
+const D = { version: '9.9.0-test.r2', dir: `${OUT}build-d/` };
+const D2 = { version: '9.9.0-test.r2', dir: `${OUT}build-d2/`, tag: 'second' }; // same version as D, different build
+const build = (v) =>
+  execFileSync(process.execPath, [join(ROOT, 'scripts', 'build.mjs')], { env: { ...process.env, REPBOUND_OUT: v.dir, REPBOUND_VERSION: v.version, ...(v.tag ? { REPBOUND_TEST_TAG: v.tag } : {}) }, stdio: 'pipe' });
+
+let server, browser, base;
+const errors = [];
+before(async () => {
+  for (const b of [C, D, D2]) build(b);
+  server = await startServer(0, C.dir);
+  base = `http://127.0.0.1:${server.address().port}/Repbound/`;
+  browser = await chromium.launch(process.env.REPBOUND_E2E_CHANNEL ? { channel: process.env.REPBOUND_E2E_CHANNEL } : {});
+  console.log(`# browser: ${process.env.REPBOUND_E2E_CHANNEL ?? 'chromium'} ${browser.version()}`);
+});
+after(async () => {
+  await browser?.close();
+  server?.close();
+});
+
+const newContext = () => browser.newContext({ viewport: { width: 390, height: 844 } });
+/** A page with its own full-load counter (hash routes don't count). */
+async function open(context, { skip = false } = {}) {
+  const page = await context.newPage();
+  page.loads = 0;
+  page.on('load', () => page.loads++);
+  page.on('pageerror', (e) => errors.push(String(e)));
+  await page.goto(base);
+  if (skip) await page.getByRole('button', { name: 'Skip setup' }).click();
+  await page.getByRole('navigation').waitFor({ timeout: 15_000 }).catch(async (e) => {
+    await page.screenshot({ path: `${OUT}open-failed.png` });
+    throw e;
+  });
+  page.loads = 0;
+  return page;
+}
+const devMenu = async (p) => {
+  await p.evaluate(() => (location.hash = '#/settings/developer'));
+  await p.getByRole('heading', { name: 'Developer' }).waitFor();
+};
+const home = async (p) => {
+  await p.evaluate(() => (location.hash = '#/'));
+  await p.getByRole('navigation').waitFor();
+};
+const tab = (p, name) => p.getByRole('navigation').getByRole('link', { name: new RegExp(`^${name}`) }).click();
+const CHECK_ERROR = "The update check didn't work";
+/** What the worker controlling the page says it is, asked directly (independent of the app's own state). */
+const controllerCache = (p) =>
+  p.evaluate(
+    () =>
+      new Promise((resolve) => {
+        const ctl = navigator.serviceWorker.controller;
+        if (!ctl) return resolve(null);
+        const ch = new MessageChannel();
+        ch.port1.onmessage = (e) => resolve(e.data.cache);
+        ctl.postMessage({ type: 'GET_VERSION' }, [ch.port2]);
+        setTimeout(() => resolve('no answer'), 2000);
+      }),
+  );
+const swSnapshot = (p) =>
+  p.evaluate(async () => {
+    const r = await navigator.serviceWorker.getRegistration();
+    return {
+      registered: !!r,
+      active: r?.active?.scriptURL ?? null,
+      caches: (await caches.keys()).sort(),
+      marker: sessionStorage.getItem('repbound.update.pending'),
+    };
+  });
+const unitStored = (p) =>
+  p.evaluate(async () => {
+    const db = await new Promise((r) => {
+      const q = indexedDB.open('repbound');
+      q.onsuccess = () => r(q.result);
+    });
+    const s = await new Promise((r) => {
+      const q = db.transaction('meta').objectStore('meta').get('settings');
+      q.onsuccess = () => r(q.result);
+    });
+    db.close();
+    return s?.unit;
+  });
+const failSaves = (p) =>
+  p.evaluate(() => {
+    window.__put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function () {
+      throw new DOMException('The quota has been exceeded.', 'QuotaExceededError');
+    };
+  });
+const allowSaves = (p) => p.evaluate(() => (IDBObjectStore.prototype.put = window.__put));
+const warning = (p) => p.getByRole('alert').filter({ hasText: 'Not saved' });
+async function startWorkout(p) {
+  await tab(p, 'Today');
+  await p.getByRole('button', { name: 'Build my own' }).click();
+  await p.getByRole('button', { name: 'Add exercise' }).click();
+  await p.getByRole('dialog', { name: 'Add exercise' }).getByRole('button', { name: /Elevated push-up/ }).click();
+  await p.getByRole('button', { name: 'Start workout' }).click();
+  await p.getByRole('heading', { name: 'Manual workout' }).waitFor();
+  const ex = p.getByRole('region', { name: 'Elevated push-up' });
+  await ex.getByLabel('Reps, set 1').fill('8');
+  await ex.getByRole('button', { name: 'Complete set 1' }).click();
+}
+async function endWorkout(p) {
+  await tab(p, 'Train');
+  await p.getByRole('button', { name: 'Finish' }).click();
+  await p.getByRole('button', { name: /Ended early/ }).click();
+  await p.getByText('Ended early').first().waitFor();
+}
+/** Installs C and leaves the page controlled by it. */
+async function installed(context) {
+  server.setRoot(C.dir);
+  const page = await open(context, { skip: true });
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  await page.reload();
+  await page.waitForFunction(() => !!navigator.serviceWorker.controller);
+  page.loads = 0;
+  return page;
+}
+
+// ---------------------------------------------------------------- 1. registration
+
+test('051-1 delayed registration: a manual check waits for it and shows the real result, never a false error', async () => {
+  server.setRoot(C.dir);
+  server.intercept = (rel) => (rel === 'sw.js' ? { delay: 3000 } : undefined);
+  const context = await newContext();
+  const page = await open(context, { skip: true });
+  await devMenu(page);
+  const t0 = Date.now();
+  await page.getByRole('button', { name: 'Check for updates' }).click();
+  await page.getByText('You have the latest version.').waitFor({ timeout: 20_000 });
+  assert.ok(Date.now() - t0 >= 1500, 'the check really waited for the delayed registration');
+  assert.equal(await page.getByText(CHECK_ERROR).count(), 0, 'no false error');
+  assert.notEqual(await page.getByTestId('dev-service-worker').innerText(), 'not registered');
+  server.intercept = undefined;
+  await context.close();
+});
+
+test('051-1 failed registration: error shown promptly; after recovery the next check clears it and succeeds', async () => {
+  server.setRoot(C.dir);
+  server.intercept = (rel) => (rel === 'sw.js' ? { status: 404 } : undefined);
+  const context = await newContext();
+  const page = await open(context, { skip: true });
+  await devMenu(page);
+  const t0 = Date.now();
+  await page.getByRole('button', { name: 'Check for updates' }).click();
+  await page.getByText(CHECK_ERROR).waitFor({ timeout: 15_000 });
+  assert.ok(Date.now() - t0 < 12_000, 'bounded');
+  server.intercept = (rel) => (rel === 'sw.js' ? { delay: 1500 } : undefined); // back, but slow
+  await page.getByRole('button', { name: 'Check for updates' }).click();
+  await page.getByText(CHECK_ERROR).waitFor({ state: 'detached', timeout: 1000 }); // stale error cleared at once
+  await page.getByText('You have the latest version.').waitFor({ timeout: 20_000 });
+  assert.notEqual(await page.getByTestId('dev-service-worker').innerText(), 'not registered', 'registration recovered');
+  // Offline error, then back online: the next manual check replaces it with the real result.
+  await context.setOffline(true);
+  await page.getByRole('button', { name: 'Check for updates' }).click();
+  await page.getByText("You're offline.").waitFor();
+  await context.setOffline(false);
+  await page.getByRole('button', { name: 'Check for updates' }).click();
+  await page.getByText('You have the latest version.').waitFor({ timeout: 20_000 });
+  assert.equal(await page.getByText("You're offline.").count(), 0);
+  assert.equal(page.loads, 0);
+  server.intercept = undefined;
+  await context.close();
+});
+
+// ---------------------------------------------------------------- 2. force update, server-only update
+
+/** version.json says D (delayed); every other file, sw.js included, is still C: the worker is unchanged. */
+const serverOnly = (delay) => (rel) => (rel === 'version.json' ? { from: D.dir, delay } : undefined);
+
+test('051-2 workout started during Force update\'s check: no unregister, no cache deletion, no marker, no reload; opens offline', async () => {
+  const context = await newContext();
+  const page = await installed(context);
+  const beforeSw = await swSnapshot(page);
+  assert.equal(beforeSw.caches.length, 1);
+  server.intercept = serverOnly(6000);
+  await devMenu(page);
+  await page.getByRole('button', { name: 'Force update and restart' }).click();
+  await startWorkout(page); // while version.json is still on its way
+  await page.waitForTimeout(7000);
+  const afterSw = await swSnapshot(page);
+  assert.deepEqual(afterSw, beforeSw, 'registration, worker, caches and marker unchanged');
+  assert.equal(page.loads, 0, 'no reload');
+  await page.getByRole('heading', { name: 'Manual workout' }).waitFor(); // workout still open
+  await devMenu(page);
+  await page.getByText('A workout started, so the update stopped. Nothing was removed').waitFor();
+  // Offline launch still works.
+  await context.setOffline(true);
+  const off = await context.newPage();
+  await off.goto(base);
+  await off.getByRole('navigation').waitFor();
+  await off.close();
+  await context.setOffline(false);
+  await endWorkout(page);
+  server.intercept = undefined;
+  await context.close();
+});
+
+test('051-2 a save fails during Force update\'s check: nothing removed; after Try again the repair runs once', async () => {
+  const context = await newContext();
+  const page = await installed(context);
+  const beforeSw = await swSnapshot(page);
+  server.intercept = serverOnly(5000);
+  await devMenu(page);
+  await page.getByRole('button', { name: 'Force update and restart' }).click();
+  await tab(page, 'Settings');
+  await failSaves(page);
+  await page.getByRole('radio', { name: 'kg', exact: true }).click();
+  await warning(page).waitFor();
+  await page.waitForTimeout(6000);
+  assert.deepEqual(await swSnapshot(page), beforeSw, 'nothing unregistered or deleted, no marker');
+  assert.equal(page.loads, 0);
+  await page.getByText("Your last change isn't saved on this device yet, so the update didn't start.").waitFor();
+  await context.setOffline(true);
+  const off = await context.newPage();
+  await off.goto(base);
+  await off.getByRole('navigation').waitFor();
+  await off.close();
+  await context.setOffline(false);
+  // Safe retry: store the change, then run Force update again. The worker is still C, so the repair reloads once
+  // and honestly reports that the version didn't change; the change is kept.
+  await allowSaves(page);
+  await warning(page).getByRole('button', { name: 'Try again' }).click();
+  await page.getByRole('status').filter({ hasText: 'Saved. Your last change is stored on this device.' }).waitFor();
+  assert.equal(await unitStored(page), 'kg');
+  server.intercept = serverOnly(0);
+  await devMenu(page);
+  await Promise.all([page.waitForEvent('load', { timeout: 20_000 }), page.getByRole('button', { name: 'Force update and restart' }).click()]);
+  await page.getByText(`Still on ${C.version}. The update didn't apply.`).waitFor({ timeout: 20_000 });
+  await page.waitForTimeout(1500);
+  assert.equal(page.loads, 1, 'exactly one reload');
+  assert.equal(await unitStored(page), 'kg', 'the change survived');
+  server.intercept = undefined;
+  await context.close();
+});
+
+// ---------------------------------------------------------------- 3. another tab installs a newer controller
+
+test('051-3 first control is not an update: no restart notice on a first visit', async () => {
+  server.setRoot(C.dir);
+  const context = await newContext();
+  const page = await open(context, { skip: true });
+  await page.waitForFunction(() => !!navigator.serviceWorker.controller, null, { timeout: 15_000 });
+  await page.waitForTimeout(1500);
+  assert.equal(await page.getByRole('button', { name: 'Restart' }).count(), 0);
+  assert.equal(page.loads, 0);
+  await devMenu(page);
+  assert.match(await page.getByTestId('dev-controlling-worker').innerText(), new RegExp(`^${C.version.replace(/\./g, '\\.')} `));
+  await context.close();
+});
+
+test('051-3 clean, unsaved and workout tabs after another tab installs D: Restart offered, nothing navigates', async () => {
+  const context = await newContext();
+  const installer = await installed(context);
+  const clean = await open(context);
+  const dirty = await open(context);
+  const busy = await open(context);
+  for (const p of [clean, dirty, busy]) await p.waitForFunction(() => !!navigator.serviceWorker.controller);
+  await startWorkout(busy);
+  await tab(dirty, 'Settings');
+  await failSaves(dirty);
+  await dirty.getByRole('radio', { name: 'kg', exact: true }).click();
+  await warning(dirty).waitFor();
+  for (const p of [clean, dirty, busy]) p.loads = 0;
+
+  server.setRoot(D.dir);
+  await devMenu(installer);
+  await installer.getByRole('button', { name: 'Check for updates' }).click();
+  await installer.getByText('An update is ready to install.').waitFor({ timeout: 20_000 });
+  await home(installer);
+  await Promise.all([installer.waitForEvent('load'), installer.getByRole('status').filter({ hasText: 'An update is ready.' }).getByRole('button', { name: 'Update now' }).click()]);
+  await installer.getByRole('status').filter({ hasText: `Updated to ${D.version}` }).waitFor({ timeout: 20_000 });
+
+  const notice = (p) => p.getByRole('status').filter({ hasText: 'A newer version was installed in another window' });
+  await notice(clean).waitFor({ timeout: 10_000 });
+  await notice(dirty).waitFor({ timeout: 10_000 });
+  await busy.waitForTimeout(2000);
+  for (const [name, p] of [['clean', clean], ['dirty', dirty], ['workout', busy]]) {
+    assert.match(await controllerCache(p), new RegExp(`^repbound-${D.version.replace(/\./g, '\\.')}-`), `${name}: controller is D`);
+    assert.equal(p.loads, 0, `${name}: no navigation`);
+  }
+  assert.equal(await notice(busy).count(), 0, 'workout tab: banner hidden during the workout');
+  await busy.getByRole('heading', { name: 'Manual workout' }).waitFor();
+
+  // Displayed build: still C in every stale tab (it runs C's files), controller shown separately.
+  for (const p of [clean, dirty]) {
+    await devMenu(p);
+    assert.equal(await p.getByTestId('dev-installed-version').innerText(), C.version);
+    assert.match(await p.getByTestId('dev-controlling-worker').innerText(), new RegExp(`^${D.version.replace(/\./g, '\\.')} `));
+  }
+  // A manual check in the stale tab advises a plain restart, never Force update.
+  await clean.getByRole('button', { name: 'Check for updates' }).click();
+  await clean.getByText('A newer version is already installed on this device. Tap Restart to use it.').waitFor({ timeout: 20_000 });
+  assert.equal(await clean.getByText('Force update and restart"').count(), 0);
+  assert.equal(await clean.getByTestId('dev-last-check').innerText().then((t) => t.endsWith('restart-needed')), true);
+
+  // Workout tab: after the workout ends (before the other tabs restart, so they load it ended), the notice appears; still no navigation by itself.
+  await endWorkout(busy);
+  await notice(busy).waitFor();
+  await busy.waitForTimeout(1500);
+  assert.equal(busy.loads, 0, 'workout tab never navigated by itself');
+
+  // Unsaved tab: Restart is refused until Try again stores the change; then one restart lands on D, change kept.
+  await home(dirty);
+  await notice(dirty).getByRole('button', { name: 'Restart' }).click();
+  await dirty.getByText("Your last change isn't saved on this device yet, so the app didn't restart.").waitFor();
+  await dirty.waitForTimeout(2500);
+  assert.equal(dirty.loads, 0, 'unsaved tab: Restart refused');
+  await allowSaves(dirty);
+  await warning(dirty).getByRole('button', { name: 'Try again' }).click();
+  await dirty.getByText('Your change is saved now. Tap Restart to finish.').waitFor();
+  await dirty.waitForTimeout(1500);
+  assert.equal(dirty.loads, 0, 'no reload by itself after the retry');
+  await Promise.all([dirty.waitForEvent('load'), dirty.getByRole('status').filter({ hasText: 'Your change is saved now.' }).getByRole('button', { name: 'Restart' }).click()]);
+  await devMenu(dirty);
+  assert.equal(await dirty.getByTestId('dev-installed-version').innerText(), D.version);
+  assert.equal(await unitStored(dirty), 'kg');
+
+  // Clean tab: one restart lands on D.
+  await home(clean);
+  await clean.getByRole('status').filter({ hasText: 'A newer version is already installed' }).waitFor(); // the check's advice is now the notice
+  await Promise.all([clean.waitForEvent('load'), clean.getByRole('button', { name: 'Restart', exact: true }).click()]);
+  await devMenu(clean);
+  assert.equal(await clean.getByTestId('dev-installed-version').innerText(), D.version);
+  assert.equal(clean.loads, 1);
+
+  // Same version, new build (D → D2): the clean tab (now on D) is offered a restart too.
+  clean.loads = 0;
+  await installer.reload(); // it loaded while the other tab's workout was open; tabs don't share memory
+  server.setRoot(D2.dir);
+  await devMenu(installer);
+  await installer.getByRole('button', { name: 'Check for updates' }).click();
+  await installer.getByText('An update is ready to install.').waitFor({ timeout: 20_000 });
+  await home(installer);
+  await Promise.all([installer.waitForEvent('load'), installer.getByRole('status').filter({ hasText: 'An update is ready.' }).getByRole('button', { name: 'Update now' }).click()]);
+  await home(clean);
+  await notice(clean).waitFor({ timeout: 10_000 });
+  assert.equal(clean.loads, 0);
+  await devMenu(clean);
+  assert.equal(await clean.getByTestId('dev-installed-version').innerText(), D.version, 'same version string');
+  const [running, ctl] = [await clean.getByTestId('dev-installed-build').innerText(), await clean.getByTestId('dev-controlling-worker').innerText()];
+  assert.ok(!ctl.includes(running), `different build: running ${running}, controller ${ctl}`);
+  assert.deepEqual(errors, []);
+  await context.close();
+});

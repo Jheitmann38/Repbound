@@ -69,6 +69,7 @@
 - [x] Backup hardening from Grok 040 (relay 045, `003fb30`): validate `restTimer` shape (a malformed `endsAt` would show "NaN:NaN"), session timestamps/timezone/title, unknown exercise IDs, set side/convention, equipment kind/band label, huge or fractional reps
 - [x] Review blind spots (relay 045): failed-save tests with retry, privacy audit `<img>`/`<iframe>`/`srcSet` scan, dialog focus and announcements (`152e290`); 52/104-week benchmark (`scripts/benchmark.mjs`)
 - [x] Restarts and updates never discard a failed save (relay 047, Q19): live unsaved-record check before and after waiting, on every app-initiated reload and update; regression tests
+- [x] Update races (relay 051, Grok 050): bounded registration wait and coalesced checks with final result shown; Force update repair re-checks workout/saves and restores the worker, no cache deletion; another tab's update → plain gated Restart notice, `restart-needed` diagnosis; unit `update-logic` 20, e2e `update-races` 6
 - [ ] Owner: rest of the iPhone script (Q19 update to alpha.4, Q21 VoiceOver/Larger Text/safe areas, Q24 install/offline/reopen)
 - [ ] Release candidate build and owner approval to publish
 
@@ -87,9 +88,9 @@
 | Q13 | ✅ unit: weaker side drives progression; PRs per side, never combined |
 | Q14 | ✅ unit: body measurements (schema v5) don't change plans, XP, quests, avatar or effort; coach/game never import them; e2e: XP unchanged after adding measurements; estimates labelled as estimates |
 | Q16 | ✅ unit + e2e: guided ↔ list keep set IDs, completion, timer |
-| Q17 | ✅ e2e reload/offline; timer from stored end time |
+| Q17 | ✅ e2e reload/offline; timer from stored end time; relay 051: offline launch kept when Force update is stopped |
 | Q18 | ✅ unit (9 malformed cases + 13 measurement cases, v1–v4 → v5) + e2e round-trip incl. measurements |
-| Q19 | ◐ e2e: update between two real builds keeps data, one reload, blocked mid-workout; published 0.3.0-alpha.3 and 0.3.0-alpha.4 builds upgrade to the current build and keep data (script, Phase 4). iPhone update to alpha.4 pending
+| Q19 | ◐ e2e: update between two real builds keeps data, one reload, blocked mid-workout; relay 051 update races (registration, Force update hold, cross-tab Restart); published 0.3.0-alpha.3 and 0.3.0-alpha.4 builds upgrade to the current build and keep data (script, Phase 4). iPhone update to alpha.4 pending
 | Q20 | ✅ unit: canonical load preserved; lb history stays lb under kg display; guardrail in kg |
 | Q21 | ◐ e2e accessibility probe (names, AA contrast, 24 px targets, focus, lang/h1, overflow) on every tab, light/dark, 320/390/430 px; reduced motion stops the aura. VoiceOver, Larger Text, real safe areas pending on iPhone |
 | Q22 | ✅ privacy audit + e2e no off-origin requests; published gh-pages byte-identical to the audited build |

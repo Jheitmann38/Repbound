@@ -18,8 +18,9 @@
 import { APP_VERSION } from './version.ts';
 import { onUnsavedChange, requestUnsavedAttention, unsavedCount, waitForWrites, writesInFlight } from './data/writes.ts';
 import { createReloadGate, type ReloadOutcome } from './reloadGate.ts';
+import { classifyControllerChange, createCheckCoalescer, diagnose, runRepair, waitBounded, type RepairBlock } from './updateLogic.ts';
 
-export type CheckResult = 'up-to-date' | 'update-ready' | 'server-newer' | 'offline' | 'timeout' | 'error' | 'unsupported';
+export type CheckResult = 'up-to-date' | 'update-ready' | 'restart-needed' | 'server-newer' | 'offline' | 'timeout' | 'error' | 'unsupported';
 
 export interface BuildInfo {
   version: string;
@@ -39,8 +40,10 @@ export interface UpdateState {
   /** A new version has installed and is waiting to be applied. */
   waiting: boolean;
   installing: boolean;
-  /** Running version, and the build ID of the shell cache that controls the page (when known). */
+  /** Version and build this page is running: read once, from the worker that served it. Not changed by a later controller change. */
   installed: BuildInfo;
+  /** Version and build of the worker that controls the page now (another tab may have installed a newer one). */
+  controller?: BuildInfo;
   server?: BuildInfo & { at: string };
   lastCheck?: { at: string; result: CheckResult; detail?: string };
   lastSuccessfulCheck?: string;
@@ -55,7 +58,7 @@ const LAST_OK_KEY = 'repbound.update.lastSuccess';
 const PENDING_KEY = 'repbound.update.pending';
 const RELOAD_KEY = 'repbound.update.reloadAt';
 
-export const TIMEOUTS = { update: 15_000, install: 30_000, message: 8_000, activate: 10_000 };
+export const TIMEOUTS = { update: 15_000, install: 30_000, message: 8_000, activate: 10_000, register: 10_000 };
 /** Automatic checks on resume are skipped if one ran within this window. */
 export const AUTO_CHECK_MIN_GAP = 60_000;
 
@@ -166,22 +169,33 @@ function ask<T>(worker: ServiceWorker | null | undefined, msg: { type: string },
   );
 }
 
-/** Build ID of the shell that controls this page. Older service workers (0.2.0) don't answer, so fall back to the cache list. */
-async function readInstalledBuild(): Promise<void> {
+/** Version and build of the worker that controls the page now. Older service workers (0.2.0) don't answer. */
+async function readControllerBuild(fallbackToCaches = false): Promise<BuildInfo | undefined> {
   const ctl = navigator.serviceWorker.controller;
-  let info: BuildInfo | undefined;
+  if (!ctl) return undefined;
   try {
     const r = await ask<{ cache?: string }>(ctl, { type: 'GET_VERSION' }, 2_000);
-    if (r.cache) info = parseCacheName(r.cache);
+    return r.cache ? parseCacheName(r.cache) : undefined;
   } catch {
+    if (!fallbackToCaches) return undefined;
     try {
       const names = (await caches.keys()).map(parseCacheName).filter((x): x is BuildInfo => !!x && x.version === APP_VERSION);
-      if (names.length === 1) info = names[0];
+      return names.length === 1 ? names[0] : undefined;
     } catch {
-      /* caches unavailable */
+      return undefined; // caches unavailable
     }
   }
-  setState({ installed: { version: APP_VERSION, ...(info?.version === APP_VERSION && info.build ? { build: info.build } : {}) } });
+}
+
+let installedRead = false;
+/** The build this page runs, read once at start from the worker that served it. */
+async function readInstalledBuild(): Promise<void> {
+  installedRead = true;
+  const info = await readControllerBuild(true);
+  setState({
+    installed: { version: APP_VERSION, ...(info?.version === APP_VERSION && info.build ? { build: info.build } : {}) },
+    ...(info ? { controller: info } : {}),
+  });
 }
 
 function syncFromRegistration() {
@@ -240,6 +254,7 @@ async function readServer(): Promise<BuildInfo | undefined> {
 const MESSAGES: Record<CheckResult, UpdateMessage> = {
   'up-to-date': { kind: 'success', text: 'You have the latest version.' },
   'update-ready': { kind: 'info', text: 'An update is ready to install.' },
+  'restart-needed': { kind: 'info', text: 'A newer version is already installed on this device. Tap Restart to use it.' },
   'server-newer': { kind: 'info', text: 'A newer version is on the server but hasn\'t downloaded yet. Use "Force update and restart".' },
   offline: { kind: 'error', text: "You're offline. Connect to the internet and try again." },
   timeout: { kind: 'error', text: 'The update check timed out. Try again on a better connection.' },
@@ -248,44 +263,58 @@ const MESSAGES: Record<CheckResult, UpdateMessage> = {
 };
 
 let lastAuto = 0;
-let inFlight: Promise<CheckResult> | undefined;
 
-/** Ask the browser for a new service worker, wait for it to install, and read the server's version. */
-export function checkForUpdates(opts: { silent?: boolean } = {}): Promise<CheckResult> {
-  if (inFlight) return inFlight;
-  inFlight = (async (): Promise<CheckResult> => {
-    let result: CheckResult;
-    let detail: string | undefined;
+const CHECK_ERRORS: CheckResult[] = ['offline', 'timeout', 'error', 'unsupported'];
+const STALE_UI: UpdateMessage = { kind: 'info', text: 'A newer version was installed in another window. Tap Restart to use it. Nothing restarts by itself.' };
+
+async function runCheck(): Promise<CheckResult> {
+  let result: CheckResult;
+  let detail: string | undefined;
+  setState({ busy: 'checking' });
+  try {
     if (!state.supported) result = 'unsupported';
     else if (typeof navigator.onLine === 'boolean' && !navigator.onLine) result = 'offline';
-    else if (!reg) result = 'error';
     else {
-      setState({ busy: 'checking', ...(opts.silent ? {} : { message: undefined }) });
-      try {
-        await withTimeout(reg.update(), TIMEOUTS.update, 'update');
-        syncFromRegistration();
-        await waitForInstall(reg);
-        syncFromRegistration();
-        const server = await readServer().catch(() => undefined);
-        if (reg.waiting && navigator.serviceWorker.controller) result = 'update-ready';
-        else if (server && (server.version !== APP_VERSION || (state.installed.build && server.build !== state.installed.build))) result = 'server-newer';
-        else result = 'up-to-date';
-      } catch (e) {
-        const msg = e instanceof Error ? e.message : String(e);
-        detail = msg.slice(0, 120);
-        result = msg.startsWith('timeout') ? 'timeout' : !navigator.onLine ? 'offline' : 'error';
-      } finally {
-        setState({ busy: undefined });
+      // Registration may still be starting (or may have failed): wait for it, bounded, instead of reporting an error.
+      const r = await ensureRegistration();
+      if (!r) {
+        result = 'error';
+        detail = 'service worker not registered';
+      } else {
+        try {
+          await withTimeout(r.update(), TIMEOUTS.update, 'update');
+          syncFromRegistration();
+          await waitForInstall(r);
+          syncFromRegistration();
+          const server = await readServer().catch(() => undefined);
+          const controller = await readControllerBuild();
+          if (controller) setState({ controller });
+          result = diagnose({ waiting: !!r.waiting && !!navigator.serviceWorker.controller, page: state.installed, ...(controller ? { controller } : {}), ...(server ? { server } : {}) });
+        } catch (e) {
+          const msg = e instanceof Error ? e.message : String(e);
+          detail = msg.slice(0, 120);
+          result = msg.startsWith('timeout') ? 'timeout' : !navigator.onLine ? 'offline' : 'error';
+        }
       }
     }
-    record(result, detail);
-    if (!opts.silent) setState({ message: MESSAGES[result] });
-    return result;
-  })().finally(() => {
-    inFlight = undefined;
-  });
-  return inFlight;
+  } finally {
+    setState({ busy: undefined });
+  }
+  record(result, detail);
+  if (result === 'restart-needed') setState({ restartPending: true, ...(state.message ? {} : { message: STALE_UI }) });
+  // A check that worked clears an earlier check's error, even when nobody is looking at the result.
+  if (!CHECK_ERRORS.includes(result) && CHECK_ERRORS.some((k) => MESSAGES[k] === state.message)) setState({ message: undefined });
+  return result;
 }
+
+/**
+ * Ask the browser for a new service worker, wait for it to install, and read the server's version.
+ * One check at a time: a manual check that joins a silent one clears stale messages and shows the final result.
+ */
+export const checkForUpdates = createCheckCoalescer<CheckResult>(runCheck, {
+  manualStart: () => setState({ busy: 'checking', message: undefined }),
+  announce: (result) => setState({ message: MESSAGES[result] }),
+});
 
 function autoCheck() {
   if (Date.now() - lastAuto < AUTO_CHECK_MIN_GAP) return;
@@ -334,11 +363,27 @@ export async function applyUpdate(): Promise<boolean> {
   return outcome === 'reloaded';
 }
 
+const REPAIR_HELD: Record<RepairBlock, UpdateMessage> = {
+  workout: { kind: 'info', text: 'A workout started, so the update stopped. Nothing was removed and the app still opens offline. Try again after the workout.' },
+  saving: { kind: 'info', text: 'Still saving your last change, so the update stopped. Nothing was removed and the app still opens offline. Try again in a moment.' },
+  unsaved: UNSAVED_UPDATE,
+};
+const REPAIR_FAILED: UpdateMessage = { kind: 'error', text: "The update didn't start. Keep the app open while online and try again." };
+
+/** Live reasons not to remove or reload anything right now. */
+function blockedNow(): RepairBlock | null {
+  if (guard()) return 'workout';
+  if (unsavedCount() > 0) return 'unsaved';
+  if (writesInFlight() > 0) return 'saving';
+  return null;
+}
+
 /**
- * Check, then apply whatever is available. If the server is newer but the browser never produced a new
- * service worker, re-register from scratch: only the app-shell caches ("repbound-*") are removed. IndexedDB
- * (all workouts, settings, XP sources) is never touched. Only done after the server answered, so the reload
- * is known to work online.
+ * Check, then apply whatever is available. If the server is newer but the browser never produced a new service
+ * worker, unregister it and reload so the next load registers from scratch. IndexedDB (all workouts, settings,
+ * XP sources) is never touched. Only done after the server answered, so the reload is known to work online.
+ * Workout and saves are re-checked after the server check, after unregistering and in the reload gate; if anything
+ * changed, the worker is registered again and nothing reloads (relay 051).
  */
 export async function forceUpdate(): Promise<boolean> {
   if (guard()) {
@@ -347,21 +392,37 @@ export async function forceUpdate(): Promise<boolean> {
   }
   if (refuseIfUnsaved()) return false;
   const r = await checkForUpdates();
-  if (refuseIfUnsaved()) return false; // a save can fail while checking; checked again before anything is removed
-  if (r === 'update-ready') return applyUpdate();
-  if (r === 'server-newer' && reg && state.server) {
-    const pending: Pending = { fromVersion: APP_VERSION, ...(state.installed.build ? { fromBuild: state.installed.build } : {}), at: Date.now(), mode: 'repair' };
-    store.set(PENDING_KEY, JSON.stringify(pending), session());
-    setState({ busy: 'applying', message: { kind: 'info', text: 'Downloading the new version…' } });
-    try {
-      await reg.unregister();
-      const names = await caches.keys();
-      await Promise.all(names.filter((n) => n.startsWith('repbound-')).map((n) => caches.delete(n)));
-    } catch {
-      /* fall through to reload; registration runs again on load */
-    }
-    return (await reloadOnce(true)) === 'reloaded';
+  // The check can take seconds: a workout can start or a save can fail meanwhile.
+  if (guard()) {
+    setState({ busy: undefined, message: REPAIR_HELD.workout });
+    return false;
   }
+  if (refuseIfUnsaved()) return false;
+  if (r === 'update-ready') return applyUpdate();
+  if (r === 'restart-needed') return restartApp(); // already installed by another tab: a plain restart, no repair
+  if (r !== 'server-newer' || !reg || !state.server) return false;
+
+  const registration = reg;
+  setState({ busy: 'applying', message: { kind: 'info', text: 'Downloading the new version…' } });
+  const res = await runRepair({
+    blocked: blockedNow,
+    waitForWrites,
+    unregister: () => registration.unregister(),
+    restore: async () => {
+      const again = await navigator.serviceWorker.register(swUrl, { scope: './' });
+      adopt(again);
+    },
+    setMarker: () => {
+      const pending: Pending = { fromVersion: APP_VERSION, ...(state.installed.build ? { fromBuild: state.installed.build } : {}), at: Date.now(), mode: 'repair' };
+      store.set(PENDING_KEY, JSON.stringify(pending), session());
+    },
+    clearMarker: () => store.set(PENDING_KEY, null, session()),
+    reload: () => reloadRaw(true),
+  });
+  if (res.outcome === 'reloaded') return true;
+  const block = res.outcome === 'workout' || res.outcome === 'saving' || res.outcome === 'unsaved' ? res.outcome : undefined;
+  setState({ busy: undefined, message: res.touched && !res.restored ? REPAIR_FAILED : block ? REPAIR_HELD[block] : REPAIR_FAILED });
+  if (block === 'unsaved') requestUnsavedAttention();
   return false;
 }
 
@@ -411,12 +472,15 @@ export async function restartApp(): Promise<boolean> {
 
 /** Reload at most once per page, and never twice within 10 seconds across reloads (no loops). */
 let reloaded = false;
-async function reloadOnce(force = false): Promise<ReloadOutcome | 'skipped'> {
+async function reloadRaw(force = false): Promise<ReloadOutcome | 'skipped'> {
   if (reloaded) return 'skipped';
   const last = Number(store.get(RELOAD_KEY, session()) ?? 0);
   if (!force && Date.now() - last < 10_000) return 'skipped';
-  const outcome = await gate();
-  held(outcome);
+  return gate();
+}
+async function reloadOnce(force = false): Promise<ReloadOutcome | 'skipped'> {
+  const outcome = await reloadRaw(force);
+  if (outcome !== 'skipped') held(outcome);
   return outcome;
 }
 
@@ -435,35 +499,89 @@ function reportPending() {
   });
 }
 
-/** Registers the service worker and starts automatic checks (launch, foreground resume, back online). */
-export function initUpdates(swUrl = './sw.js') {
-  if (!state.supported || location.protocol === 'file:') return;
-  const sw = navigator.serviceWorker;
-  sw.addEventListener('controllerchange', () => {
+let swUrl = './sw.js';
+let regPromise: Promise<ServiceWorkerRegistration | undefined> | undefined;
+const adopted = new WeakSet<ServiceWorkerRegistration>();
+
+/** Makes r the page's registration and follows its workers (once per registration object). */
+function adopt(r: ServiceWorkerRegistration) {
+  reg = r;
+  syncFromRegistration();
+  if (adopted.has(r)) return;
+  adopted.add(r);
+  watch(r.installing);
+  watch(r.waiting);
+  r.addEventListener('updatefound', () => {
+    watch(r.installing);
     syncFromRegistration();
-    // Only follow a controller change we asked for (or another tab's "Update now"), once.
-    if (!applying && state.waiting) void reloadOnce();
+  });
+}
+
+/** Starts registration if it hasn't started, or starts it again after a failure. Never rejects. */
+function register(): Promise<ServiceWorkerRegistration | undefined> {
+  if (regPromise) return regPromise;
+  const p = navigator.serviceWorker.register(swUrl, { scope: './' }).then(
+    (r) => {
+      adopt(r);
+      return r;
+    },
+    (e: unknown) => {
+      if (regPromise === p) regPromise = undefined; // a later check may try again
+      setState({ registered: false });
+      record('error', e instanceof Error ? e.message.slice(0, 120) : 'register failed');
+      return undefined;
+    },
+  );
+  regPromise = p;
+  return p;
+}
+
+/** The registration, waiting (bounded) if it is still starting; tries again once if the last attempt failed. */
+async function ensureRegistration(): Promise<ServiceWorkerRegistration | undefined> {
+  if (reg) return reg;
+  if (!initialized) return undefined;
+  const r = await waitBounded(register(), TIMEOUTS.register);
+  if (r && !installedRead) await readInstalledBuild(); // registration recovered after an earlier failure
+  return r;
+}
+
+let initialized = false;
+
+/** A controller change this page didn't ask for: another tab updated, or this page was controlled for the first time. */
+async function followControllerChange(hadController: boolean) {
+  const controller = await readControllerBuild();
+  if (controller) setState({ controller });
+  const kind = classifyControllerChange(hadController, state.installed, controller);
+  if (kind === 'initial' && controller?.version === APP_VERSION && !state.installed.build && controller.build) {
+    setState({ installed: { version: APP_VERSION, build: controller.build } });
+  }
+  // The page keeps running older files: offer a plain Restart (through the reload gate). Never navigate by itself,
+  // and never suggest "Force update": the newer version is already installed.
+  if (kind === 'newer-build' || kind === 'newer-version') setState({ restartPending: true, message: STALE_UI });
+}
+
+/** Registers the service worker and starts automatic checks (launch, foreground resume, back online). */
+export function initUpdates(url = './sw.js') {
+  if (!state.supported || location.protocol === 'file:') return;
+  swUrl = url;
+  initialized = true;
+  const sw = navigator.serviceWorker;
+  let hadController = !!sw.controller;
+  sw.addEventListener('controllerchange', () => {
+    const before = hadController;
+    hadController = !!sw.controller;
+    syncFromRegistration();
+    // Our own "Update now" reloads through applyUpdate. Anything else only shows a notice (relay 051).
+    if (!applying) void followControllerChange(before);
   });
   const start = () => {
-    sw.register(swUrl, { scope: './' })
-      .then(async (r) => {
-        reg = r;
-        syncFromRegistration();
-        watch(r.installing);
-        watch(r.waiting);
-        r.addEventListener('updatefound', () => {
-          watch(r.installing);
-          syncFromRegistration();
-        });
-        await readInstalledBuild();
-        reportPending();
-        lastAuto = Date.now();
-        void checkForUpdates({ silent: true });
-      })
-      .catch((e) => {
-        setState({ registered: false });
-        record('error', e instanceof Error ? e.message.slice(0, 120) : 'register failed');
-      });
+    void register().then(async (r) => {
+      if (!r) return;
+      await readInstalledBuild();
+      reportPending();
+      lastAuto = Date.now();
+      void checkForUpdates({ silent: true });
+    });
   };
   if (document.readyState === 'complete') start();
   else window.addEventListener('load', start, { once: true });
@@ -485,6 +603,7 @@ export function diagnostics(extra: Record<string, string> = {}): string {
   const lines = [
     'Repbound diagnostics',
     `Installed: ${s.installed.version} (build ${s.installed.build ?? 'unknown'})`,
+    `Controlling worker: ${s.controller ? `${s.controller.version} (build ${s.controller.build ?? 'unknown'})` : 'unknown'}`,
     `Server: ${s.server ? `${s.server.version} (build ${s.server.build}) at ${s.server.at}` : 'not checked'}`,
     `Service worker: ${swStatusText(s)}`,
     `Controlled: ${s.controlled ? 'yes' : 'no'} · waiting: ${s.waiting ? 'yes' : 'no'} · installing: ${s.installing ? 'yes' : 'no'}`,

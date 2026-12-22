@@ -24,8 +24,16 @@ export function startServer(port = Number(process.env.PORT) || 4173, dir = DIST)
     }
     let rel = decodeURIComponent(url.pathname.slice(BASE.length)) || 'index.html';
     if (rel.endsWith('/')) rel += 'index.html';
-    const file = resolve(root, rel);
-    if (!file.startsWith(root + sep)) {
+    // Tests only (relay 051): delay a file, serve it from another build, or fail it. Never set outside tests.
+    const rule = server.intercept?.(rel);
+    if (rule?.delay) await new Promise((r) => setTimeout(r, rule.delay));
+    if (rule?.status) {
+      res.writeHead(rule.status);
+      return res.end();
+    }
+    const fileRoot = rule?.from ? resolve(rule.from) : root;
+    const file = resolve(fileRoot, rel);
+    if (!file.startsWith(fileRoot + sep)) {
       res.writeHead(403);
       return res.end();
     }
@@ -41,6 +49,8 @@ export function startServer(port = Number(process.env.PORT) || 4173, dir = DIST)
   server.setRoot = (d) => {
     root = resolve(d);
   };
+  /** Tests: (rel) => undefined | { delay?: ms, from?: buildDir, status?: httpStatus }. */
+  server.intercept = undefined;
   return new Promise((resolve) => server.listen(port, '127.0.0.1', () => resolve(server)));
 }
 

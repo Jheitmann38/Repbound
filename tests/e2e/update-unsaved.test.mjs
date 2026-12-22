@@ -100,11 +100,11 @@ test('047: another tab installs D while this one has an unsaved change: this tab
   await Promise.all([other.waitForEvent('load'), banner.getByRole('button', { name: 'Update now' }).click()]);
   await other.getByRole('status').filter({ hasText: `Updated to ${D.version}` }).waitFor({ timeout: 20_000 });
   await other.close();
-  await page.waitForTimeout(3000);
+  // Relay 051: this tab keeps running C and is offered a plain Restart (through the reload gate); it never
+  // navigates by itself.
+  await page.getByRole('status').filter({ hasText: 'A newer version was installed in another window' }).waitFor({ timeout: 10_000 });
+  await page.waitForTimeout(2000);
   assert.equal(loads.length, 0, 'the unsaved tab was not reloaded');
-  // In Chromium this tab shows no notice and keeps running C until it restarts: the cross-tab handler only acts
-  // on an update it saw waiting, and that flag is cleared before the controller changes. If it does act, it goes
-  // through the same reload gate as Restart, which refuses while anything is unsaved (unit tests).
   await warning().getByRole('button', { name: 'Try again' }).waitFor(); // still there, retry still possible
   assert.notEqual(await unitStored(), 'kg');
 });

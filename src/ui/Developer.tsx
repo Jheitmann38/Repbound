@@ -43,6 +43,7 @@ export function DeveloperScreen() {
   const rows: [string, string][] = [
     ['Installed version', u.installed.version],
     ['Installed build', u.installed.build ?? 'Unknown'],
+    ['Controlling worker', u.controller ? `${u.controller.version} (${u.controller.build ?? 'unknown'})` : 'Unknown'],
     ['Latest on server', u.server ? `${u.server.version} (${u.server.build})` : 'Not checked yet'],
     ['Service worker', swStatusText(u)],
     ['Last check', u.lastCheck ? `${fmt(u.lastCheck.at)} · ${u.lastCheck.result}` : 'Never'],

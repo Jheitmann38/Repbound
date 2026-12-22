@@ -10,6 +10,7 @@ import { loadArt, renderModule } from './avatar-art.mjs';
 // fileURLToPath, not URL.pathname: on Windows .pathname gives "/C:/...".
 const root = fileURLToPath(new URL('..', import.meta.url));
 // REPBOUND_OUT / REPBOUND_VERSION let the update tests build two different versions side by side.
+// REPBOUND_TEST_TAG (tests only) makes a different build of the same version.
 const out = process.env.REPBOUND_OUT || join(root, 'dist');
 const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
 const version = process.env.REPBOUND_VERSION || pkg.version;
@@ -81,7 +82,7 @@ const html = `<!doctype html>
 <body>
 <div id="root"></div>
 <noscript>Repbound needs JavaScript to run.</noscript>
-</body>
+${process.env.REPBOUND_TEST_TAG ? `<!-- test build ${process.env.REPBOUND_TEST_TAG} -->\n` : ''}</body>
 </html>
 `;
 writeFileSync(join(out, 'index.html'), html);
