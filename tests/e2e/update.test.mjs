@@ -89,6 +89,8 @@ async function openDevMenu() {
   await v.scrollIntoViewIfNeeded();
   for (let i = 0; i < 5; i++) await v.click();
   await page.getByRole('heading', { name: 'Developer' }).waitFor();
+  // Relay 067: after a tap entry the menu ignores taps until the burst stops.
+  await page.locator('[data-testid="dev-menu"][data-armed="yes"]').waitFor({ timeout: 5_000 });
 }
 
 test('build A installs; data entered; developer menu needs five quick taps', async () => {

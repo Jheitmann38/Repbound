@@ -74,7 +74,9 @@
 - [x] Update races (relay 051, Grok 050): bounded registration wait and coalesced checks with final result shown; Force update repair re-checks workout/saves and restores the worker, no cache deletion; another tab's update → plain gated Restart notice, `restart-needed` diagnosis; unit `update-logic` 20, e2e `update-races` 6
 - [x] Failed worker restore after a stopped Force update (relay 053): retry, honest status and warning, verified re-registration and recovery on check/reconnect/foreground; e2e `update-races` 053 (3)
 - [x] Failed worker installation (relay 057, Grok F-056-1): `install-failed` diagnosis for silent/manual checks incl. fast failures, Force update refuses, honest first-install status, no false offline claim; e2e `update-races` 057 (2)
-- [ ] Owner: rest of the iPhone script (Q19 update to alpha.4, Q21 VoiceOver/Larger Text/safe areas, Q24 install/offline/reopen)
+- [x] Owner: iPhone script on live alpha.4 (relay 066): steps 0–6, 11, 12 pass; build not verified; 9 text size doesn't follow Larger Text (limitation, no overlap)
+- [ ] Owner: iPhone step 10 VoiceOver (marked ⚠ without details in 066), with the End workout sheet check
+- [x] Developer menu: a tap burst after the fifth version tap presses nothing (no restart, update, check, copy or navigation) until taps stop for 0.8 s; build shown in Settings → About; touch regression at phone sizes (relay 067)
 - [ ] Release candidate build and owner approval to publish
 
 ## QA status (Phase 4 audit 2026-12-21; details in `QA-AUDIT.md`)
@@ -94,12 +96,12 @@
 | Q16 | ✅ unit + e2e: guided ↔ list keep set IDs, completion, timer |
 | Q17 | ✅ e2e reload/offline; timer from stored end time; relay 051: offline launch kept when Force update is stopped |
 | Q18 | ✅ unit (9 malformed cases + 13 measurement cases, v1–v4 → v5) + e2e round-trip incl. measurements |
-| Q19 | ◐ e2e: update between two real builds keeps data, one reload, blocked mid-workout; relay 051 update races (registration, Force update hold, cross-tab Restart); published 0.3.0-alpha.3 and 0.3.0-alpha.4 builds upgrade to the current build and keep data (script, Phase 4). iPhone update to alpha.4 pending
+| Q19 | ◐ e2e: update between two real builds keeps data, one reload, blocked mid-workout; relay 051 update races (registration, Force update hold, cross-tab Restart); published 0.3.0-alpha.3 and 0.3.0-alpha.4 builds upgrade to the current build and keep data (script, Phase 4). iPhone update to alpha.4 passed (relay 066, owner; build not verified)
 | Q20 | ✅ unit: canonical load preserved; lb history stays lb under kg display; guardrail in kg |
-| Q21 | ◐ e2e accessibility probe (names, AA contrast, 24 px targets, focus, lang/h1, overflow) on every tab, light/dark, 320/390/430 px; reduced motion stops the aura. VoiceOver, Larger Text, real safe areas pending on iPhone |
+| Q21 | ◐ e2e accessibility probe (names, AA contrast, 24 px targets, focus, lang/h1, overflow) on every tab, light/dark, 320/390/430 px; reduced motion stops the aura. iPhone (relay 066): light/dark and safe areas pass; Larger Text: no overlap, but app text doesn't scale (limitation); VoiceOver ⚠ pending details |
 | Q22 | ✅ privacy audit + e2e no off-origin requests; published gh-pages byte-identical to the audited build |
 | Q23 | ✅ unit: training days by local date key across DST/midnight; XP credits one session per local date key |
-| Q24 | ◐ owner-verified: Phase 1 install/offline, alpha.3 update, and (relay 035) export to Files + restore with all workouts kept; install/offline/reopen on alpha.4 and the rest of `IPHONE_TEST.md` pending |
+| Q24 | ◐ owner-verified: Phase 1 install/offline, alpha.3 update, and (relay 035) export to Files + restore with all workouts kept; alpha.4 offline/reopen, workout recovery and persistent storage pass (relay 066, owner) |
 | Q25 | ✅ unit + e2e: restricted/pain movements never recommended or offered as substitutes |
 | Q26 | ✅ unit (no inputs → bodyweight calibration plan) + e2e (skippable fields) |
 | Q15 | ✅ unit + e2e: ledger rebuilt from raw records; reorder, restart, edit, re-import and renamed copies never duplicate an award; reload keeps the same XP; skill tree state is derived from the ledger (reload keeps the same earned set and XP) |

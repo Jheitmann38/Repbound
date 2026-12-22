@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useStore } from '../data/store.tsx';
 import { activeSession } from '../domain/session.ts';
 import { checkForUpdates, diagnostics, forceUpdate, restartApp, swStatusText } from '../update.ts';
@@ -34,7 +34,47 @@ async function copyText(text: string): Promise<boolean> {
   }
 }
 
+/**
+ * Tap-burst guard (relay 067). The menu opens on the fifth quick tap on the version number, so a sixth tap can land
+ * on this screen as it appears, maybe on Restart. After a tap entry, every tap and click anywhere is swallowed until
+ * taps have stopped for DEV_QUIET_MS, wherever they land and however the page scrolls or moves. Then the screen works
+ * normally. Opening the menu any other way (a link, the address) needs no pause.
+ */
+export const DEV_QUIET_MS = 800;
+let tapEntryAt = 0;
+/** Called by the version-number taps when they open this menu. */
+export function noteDevTapEntry() {
+  tapEntryAt = Date.now();
+}
+const BURST_EVENTS = ['pointerdown', 'touchstart', 'mousedown', 'click'] as const;
+function useTapBurstGuard(): boolean {
+  const [armed, setArmed] = useState(() => Date.now() - tapEntryAt >= DEV_QUIET_MS);
+  useEffect(() => {
+    if (armed) return;
+    const arm = () => {
+      tapEntryAt = 0;
+      setArmed(true);
+    };
+    let timer = setTimeout(arm, Math.max(0, DEV_QUIET_MS - (Date.now() - tapEntryAt)));
+    const onActivity = (e: Event) => {
+      if (e.type === 'click') {
+        e.preventDefault(); // no link navigation
+        e.stopPropagation(); // no button handler
+      }
+      clearTimeout(timer);
+      timer = setTimeout(arm, DEV_QUIET_MS);
+    };
+    for (const t of BURST_EVENTS) window.addEventListener(t, onActivity, { capture: true });
+    return () => {
+      clearTimeout(timer);
+      for (const t of BURST_EVENTS) window.removeEventListener(t, onActivity, { capture: true });
+    };
+  }, [armed]);
+  return armed;
+}
+
 export function DeveloperScreen() {
+  const armed = useTapBurstGuard();
   const u = useUpdate();
   const { data } = useStore();
   const inSession = !!activeSession(data.sessions);
@@ -51,7 +91,12 @@ export function DeveloperScreen() {
   ];
   return (
     <Screen title="Developer" back="settings">
-      <div className="stack">
+      <div className="stack" data-testid="dev-menu" data-armed={armed ? 'yes' : 'no'}>
+        {!armed && (
+          <p className="hint" role="status">
+            Buttons turn on once you stop tapping.
+          </p>
+        )}
         <Card>
           <h2>App version</h2>
           <dl className="kv">
@@ -73,13 +118,13 @@ export function DeveloperScreen() {
         <Card>
           <h2>Updates</h2>
           <div className="stack sm">
-            <button className="btn" disabled={busy} onClick={() => void checkForUpdates()}>
+            <button className="btn" disabled={busy} aria-disabled={!armed || undefined} onClick={() => void checkForUpdates()}>
               {u.busy === 'checking' ? 'Checking…' : 'Check for updates'}
             </button>
-            <button className="btn primary" disabled={busy || inSession} onClick={() => void forceUpdate()}>
+            <button className="btn primary" disabled={busy || inSession} aria-disabled={!armed || undefined} onClick={() => void forceUpdate()}>
               {u.busy === 'applying' ? 'Updating…' : 'Force update and restart'}
             </button>
-            <button className="btn ghost" disabled={busy || inSession} onClick={() => void restartApp()}>
+            <button className="btn ghost" disabled={busy || inSession} aria-disabled={!armed || undefined} onClick={() => void restartApp()}>
               Restart app
             </button>
           </div>
@@ -91,6 +136,7 @@ export function DeveloperScreen() {
           <p className="muted">Versions, update status and browser type only. No workouts, names or settings.</p>
           <button
             className="btn ghost"
+            aria-disabled={!armed || undefined}
             onClick={async () => {
               const ok = await copyText(diagnostics({ 'Workout in progress': inSession ? 'yes' : 'no' }));
               setCopied(ok ? 'Diagnostics copied.' : "Couldn't copy. Take a screenshot of this screen instead.");

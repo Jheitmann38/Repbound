@@ -9,7 +9,14 @@ For the owner, on the iPhone that already has Repbound installed. About 20 minut
 - If anything looks wrong (missing history, wrong numbers), **stop**, don't import anything, and report what you saw.
 - The test workout in step 3 is a real entry in your history. Log something you actually did, or end a short session with **End workout → "Ended early, save what I did"**.
 
-**Still to do (2026-12-21):** steps 1–2 (update and history check), 3–6 (timer, close/reopen, offline, finish), 9–12 (Larger Text, VoiceOver, screen edges, storage request). **Done:** export to Files and restore (relay 035), so skip step 8 and don't repeat a restore on real data. Do step 0 first anyway. With VoiceOver on (step 10), also open **End workout** in a workout: the reading should stay inside the sheet, and after closing it should return to the button.
+**Owner results on live 0.3.0-alpha.4 (relay 066, 2026-12-22; owner observations, live app only, not the `relay-dev` build).** Device as entered "iphone duo", iOS 27.4 public beta. Installed build **not verified** (not read from the Developer menu).
+- ✅ 0 backup exported and checked · 1 update to alpha.4 (build unverified) · 2 history · 3 timer · 4 workout recovery · 5 offline · 6 completion and XP · 11 light and dark · 12 persistent storage granted.
+- ⚠ 9 Larger Text: nothing overlapped, but the app's text size did not change. Recorded as a limitation of the installed web app, not a pass for text scaling.
+- ⚠ 10 VoiceOver: marked ⚠ with no details. **Still pending**: needs a re-run with notes (including the **End workout** sheet check below).
+- Skipped by design: 7 (second export) and 8 (restore; done in relay 035, never repeat on real data).
+- Incident: tapping the version six times opened the Developer menu on the fifth tap, and the sixth landed on **Restart app** (an unexpected restart, no data loss reported). Fixed on `relay-dev` in relay 067 (the menu ignores taps until a tap burst stops); not live yet.
+
+**Still to do:** step 10 (VoiceOver) with notes. With VoiceOver on, also open **End workout** in a workout: the reading should stay inside the sheet, and after closing it should return to the button. Step 1's build can now be read in Settings → About without opening the Developer menu (`relay-dev` and later).
 
 Record each step as ✅ / ❌ / ⚠ with a short note (and a screenshot if something looks off). Screenshots must not be committed to the repo.
 

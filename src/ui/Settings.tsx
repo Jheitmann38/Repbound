@@ -13,6 +13,7 @@ import { WeeklyTargetPicker } from './Coach.tsx';
 import { painFlagged, RULES_VERSION } from '../domain/coach/index.ts';
 import { activeSession } from '../domain/session.ts';
 import { useUpdate } from './useUpdate.ts';
+import { noteDevTapEntry } from './Developer.tsx';
 
 export function SettingsScreen() {
   const { data, updateSettings, setActiveEquipment, saveEquipment } = useStore();
@@ -90,7 +91,7 @@ export function SettingsScreen() {
         <Card>
           <h2>About, evidence and limitations</h2>
           <p className="muted">
-            <VersionTaps>Repbound {APP_VERSION}</VersionTaps> · Phase 3 (XP and quests) · rules {RULES_VERSION}
+            <VersionTaps>Repbound {APP_VERSION}</VersionTaps> · <InstalledBuild /> · Phase 3 (XP and quests) · rules {RULES_VERSION}
           </p>
           <UpdateNote />
           <ul className="small-list">
@@ -466,6 +467,7 @@ function VersionTaps({ children }: { children: React.ReactNode }) {
     if (t.n >= DEV_TAPS) {
       clearTimeout(t.timer);
       t.n = 0;
+      noteDevTapEntry(); // the menu ignores taps until this burst stops (relay 067)
       go('settings/developer');
     }
   };
@@ -474,6 +476,12 @@ function VersionTaps({ children }: { children: React.ReactNode }) {
       {children}
     </span>
   );
+}
+
+/** The installed build, readable without opening the developer menu (relay 067). Never guessed. */
+function InstalledBuild() {
+  const build = useUpdate().installed.build;
+  return <span data-testid="settings-build">{build ? `build ${build}` : 'build not known yet'}</span>;
 }
 
 function UpdateNote() {
