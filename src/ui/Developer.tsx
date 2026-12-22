@@ -73,9 +73,13 @@ const GUARD_EVENTS = [
   'contextmenu',
 ] as const;
 function useTapBurstGuard(): boolean {
+  // The clock is read once, here. The effect starts from this same decision (Grok G-074-1): reading the clock again
+  // could see the quiet time end between render and effect, leave the guard off and the "locked" hint and
+  // aria-disabled stuck. If the quiet time ran out in that gap, the guard below arms at once (timer 0), still only
+  // once no press is down.
   const [armed, setArmed] = useState(() => Date.now() - tapEntryAt >= DEV_QUIET_MS);
   useEffect(() => {
-    let isArmed = Date.now() - tapEntryAt >= DEV_QUIET_MS;
+    let isArmed = armed; // the first render's decision; the effect runs once, on mount
     if (isArmed) return; // opened by link or address: nothing to guard
     // Presses down now, for arming (any press holds the guard).
     const down = new Map<number, string>(); // pointer id -> pointer type

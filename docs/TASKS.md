@@ -78,7 +78,10 @@
 - [ ] Owner: iPhone step 10 VoiceOver (marked ⚠ without details in 066), with the End workout sheet check
 - [x] Developer menu: a tap burst after the fifth version tap presses nothing (no restart, update, check, copy or navigation) until taps stop for 0.8 s; build shown in Settings → About; touch regression at phone sizes (relay 067)
 - [x] Developer menu: a press begun in the lockout never acts on release, held by touch or mouse, one or two fingers; cancel/lost focus recover; deliberate use afterwards acts once (relay 071, Grok F-070-1; simulated in Chromium, real iPhone pending)
-- [ ] Release candidate build and owner approval to publish
+- [x] Developer menu: re-entry by address can't leave the hint and `aria-disabled` stuck when the quiet time ends between render and effect (relay 075, Grok G-074-1); G-074-2 documented (fails safe, VoiceOver unconfirmed)
+- [x] Release candidate 0.3.0-alpha.5 prepared on `relay-dev` (relay 075): version bump, docs reconciled with 066/074, full RC check
+- [ ] Independent RC suites in Edge and Chrome (ChatGPT coordinates)
+- [ ] Owner approval to publish; then candidate-only iPhone checks A–C and VoiceOver step 10 (`IPHONE_TEST.md`)
 
 ## QA status (Phase 4 audit 2026-12-21; details in `QA-AUDIT.md`)
 | ID | Status |

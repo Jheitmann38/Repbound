@@ -212,3 +212,77 @@ test('071 touch: a quick press released inside the lockout is still swallowed; s
   assert.deepEqual(ctx.errors, []);
   await ctx.context.close();
 });
+
+// Relay 075 (Grok G-074-1): re-entry by address during the lockout. The render decides "guarded"; if the quiet time
+// ends before the effect runs, the effect must still start from the render's decision and arm, never leave the hint
+// and aria-disabled stuck. The boundary is forced deterministically: Date.now jumps 1 s forward from the first call
+// made once the Developer screen is in the DOM (after the render, at the effect), and never back.
+const guardDisplay = (page) =>
+  page.evaluate(() => ({
+    armed: document.querySelector('[data-testid="dev-menu"]')?.dataset.armed,
+    hint: document.body.innerText.includes('Buttons turn on once you stop tapping.'),
+    ariaDisabled: document.querySelectorAll('[data-testid="dev-menu"] [aria-disabled="true"]').length,
+  }));
+async function leaveAndReenterByAddress(page, { skewAtEffect }) {
+  await page.evaluate((skew) => {
+    location.hash = '#/settings';
+    if (!skew) return;
+    const real = Date.now.bind(Date);
+    let jumped = false;
+    Date.now = () => {
+      if (!jumped && document.querySelector('[data-testid="dev-menu"]')) jumped = true;
+      return real() + (jumped ? skew : 0);
+    };
+  }, skewAtEffect ? 1000 : 0);
+  await page.getByRole('heading', { name: 'Settings' }).waitFor();
+  const firstRender = page.evaluate(
+    () =>
+      new Promise((resolve) => {
+        new MutationObserver((_, o) => {
+          const m = document.querySelector('[data-testid="dev-menu"]');
+          if (m) {
+            o.disconnect();
+            resolve(m.dataset.armed);
+          }
+        }).observe(document.body, { childList: true, subtree: true });
+      }),
+  );
+  await page.evaluate(() => (location.hash = '#/settings/developer'));
+  return firstRender;
+}
+
+test('075 G-074-1: quiet time ends between render and effect on re-entry: arms, hint and aria-disabled clear together', async () => {
+  const ctx = await open({ touch: true });
+  await fiveTapEntry(ctx);
+  const rendered = await leaveAndReenterByAddress(ctx.page, { skewAtEffect: true });
+  assert.equal(rendered, 'no', 'the render saw the lockout (boundary really crossed after the render)');
+  await ctx.page.waitForTimeout(1500);
+  assert.deepEqual(await guardDisplay(ctx.page), { armed: 'yes', hint: false, ariaDisabled: 0 }, 'armed, no hint, no aria-disabled');
+  await nothingHappened(ctx.page, ctx.n, 're-entry');
+  await deliberateRestartOnce(ctx, 'touch');
+  assert.deepEqual(ctx.errors, []);
+  await ctx.context.close();
+});
+
+test('075 re-entry by address inside the lockout: guarded and consistent; a held Restart does nothing; then arms and acts once', async () => {
+  const ctx = await open({ touch: true });
+  await fiveTapEntry(ctx);
+  const rendered = await leaveAndReenterByAddress(ctx.page, { skewAtEffect: false });
+  assert.equal(rendered, 'no', 'reopened guarded');
+  const g = await guardDisplay(ctx.page);
+  assert.equal(g.armed, 'no');
+  assert.equal(g.hint, true, 'hint shown while guarded');
+  assert.ok(g.ariaDisabled >= 4, 'every action is aria-disabled while guarded');
+  const p = await pointOf(ctx.page, 'Restart app');
+  await touchStart(ctx.cdp, [{ x: p.x, y: p.y, id: 1 }]);
+  await ctx.page.waitForTimeout(1500);
+  const heldState = await armed(ctx.page);
+  await touchEnd(ctx.cdp);
+  await ctx.page.waitForTimeout(1200);
+  await nothingHappened(ctx.page, ctx.n, 'held Restart after re-entry');
+  assert.equal(heldState, 'no', 'never arms while the finger is down');
+  assert.deepEqual(await guardDisplay(ctx.page), { armed: 'yes', hint: false, ariaDisabled: 0 }, 'armed state, hint and aria-disabled agree');
+  await deliberateRestartOnce(ctx, 'touch');
+  assert.deepEqual(ctx.errors, []);
+  await ctx.context.close();
+});
