@@ -399,6 +399,96 @@ test('053 restore fails, then recovery by Check for updates alone (no reconnect)
   await context.close();
 });
 
+// ---------------------------------------------------------------- 2c. new version fails to install (relay 057, Grok F-056-1)
+
+const INSTALL_FAILED = "The new version didn't download completely, so it wasn't installed.";
+/** D is deployed, but one of its shell files fails (HTTP 500), so D's worker can't install. */
+const brokenD = (delay = 0) => (rel) => (rel === 'manifest.webmanifest' ? { status: 500, ...(delay ? { delay } : {}) } : undefined);
+const workerState = (p) =>
+  p.evaluate(async () => {
+    const r = await navigator.serviceWorker.getRegistration();
+    return {
+      present: !!r,
+      active: r?.active?.scriptURL ? (await caches.keys()).filter((k) => k.startsWith('repbound-')).sort() : null,
+      waiting: !!r?.waiting,
+      marker: sessionStorage.getItem('repbound.update.pending'),
+    };
+  });
+
+test('057 D fails to install: silent and manual checks say so (no Force advice); Force keeps C; recovery to D after the 500 clears', async () => {
+  const context = await newContext();
+  const page = await installed(context);
+  const cState = await workerState(page);
+  assert.equal(cState.present, true);
+  assert.match(cState.active.join(), new RegExp(C.version.replace(/\./g, '\\.')));
+
+  // Silent check at launch (fast failure).
+  server.setRoot(D.dir);
+  server.intercept = brokenD();
+  await page.reload();
+  await devMenu(page);
+  await page.getByTestId('dev-last-check').filter({ hasText: 'install-failed' }).waitFor({ timeout: 20_000 });
+  assert.equal(await page.getByText('Force update and restart"').count(), 0, 'no Force advice');
+  page.loads = 0;
+
+  // Manual check (fast failure).
+  await page.getByRole('button', { name: 'Check for updates' }).click();
+  await page.getByText(INSTALL_FAILED).waitFor({ timeout: 20_000 });
+  assert.equal(await page.getByText("hasn't downloaded yet").count(), 0, 'not misdiagnosed as server-newer');
+
+  // Force update directly while D is broken (slow failure): C's registration and caches stay, nothing reloads.
+  server.intercept = brokenD(1500);
+  await page.getByRole('button', { name: 'Force update and restart' }).click();
+  await page.getByText(INSTALL_FAILED).waitFor({ timeout: 20_000 });
+  await page.waitForTimeout(2000);
+  const after = await workerState(page);
+  assert.deepEqual({ ...after, active: undefined }, { ...cState, active: undefined }, 'C registration kept, nothing waiting, no marker');
+  for (const c of cState.active) assert.ok(after.active.includes(c), `C's cache ${c} kept`);
+  assert.match(await controllerCache(page), new RegExp(`^repbound-${C.version.replace(/\./g, '\\.')}-`), 'C still controls the page');
+  assert.equal(page.loads, 0, 'no reload');
+  assert.equal(await page.getByTestId('dev-installed-version').innerText(), C.version);
+  assert.notEqual(await page.getByTestId('dev-service-worker').innerText(), 'not registered');
+  assert.equal(await page.getByText(/^Updated to/).count(), 0, 'no false success');
+  await opensOffline(context); // C still opens offline
+
+  // The 500 clears: the next check installs D; Update now activates it; D opens offline.
+  server.intercept = undefined;
+  await page.getByRole('button', { name: 'Check for updates' }).click();
+  await page.getByText('An update is ready to install.').waitFor({ timeout: 20_000 });
+  await home(page);
+  await Promise.all([page.waitForEvent('load'), page.getByRole('status').filter({ hasText: 'An update is ready.' }).getByRole('button', { name: 'Update now' }).click()]);
+  await page.getByRole('status').filter({ hasText: `Updated to ${D.version}` }).waitFor({ timeout: 20_000 });
+  const dState = await workerState(page);
+  assert.match(dState.active.join(), new RegExp(D.version.replace(/\./g, '\\.')));
+  await opensOffline(context);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('057 first install fails: honest "not registered", Check says install failed; recovers once the file is back', async () => {
+  server.setRoot(C.dir);
+  server.intercept = brokenD();
+  const context = await newContext();
+  const page = await open(context, { skip: true });
+  await devMenu(page);
+  await page.getByTestId('dev-service-worker').filter({ hasText: /^not registered$/ }).waitFor({ timeout: 20_000 });
+  assert.equal((await workerState(page)).present, false);
+  await page.getByRole('button', { name: 'Check for updates' }).click();
+  await page.getByText(INSTALL_FAILED).waitFor({ timeout: 20_000 });
+  await page.getByTestId('dev-service-worker').filter({ hasText: /^not registered$/ }).waitFor({ timeout: 10_000 });
+  assert.equal((await workerState(page)).present, false, 'no stale registration claim');
+  assert.equal(page.loads, 0);
+
+  server.intercept = undefined;
+  await page.getByRole('button', { name: 'Check for updates' }).click();
+  await page.getByText(/You have the latest version\.|An update is ready to install\./).waitFor({ timeout: 20_000 });
+  await page.waitForFunction(async () => !!(await navigator.serviceWorker.getRegistration())?.active, null, { timeout: 20_000 });
+  await page.waitForFunction(() => !!navigator.serviceWorker.controller, null, { timeout: 20_000 });
+  await opensOffline(context);
+  assert.equal(page.loads, 0);
+  await context.close();
+});
+
 // ---------------------------------------------------------------- 3. another tab installs a newer controller
 
 test('051-3 first control is not an update: no restart notice on a first visit', async () => {

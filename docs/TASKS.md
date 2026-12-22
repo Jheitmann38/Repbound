@@ -71,6 +71,7 @@
 - [x] Restarts and updates never discard a failed save (relay 047, Q19): live unsaved-record check before and after waiting, on every app-initiated reload and update; regression tests
 - [x] Update races (relay 051, Grok 050): bounded registration wait and coalesced checks with final result shown; Force update repair re-checks workout/saves and restores the worker, no cache deletion; another tab's update → plain gated Restart notice, `restart-needed` diagnosis; unit `update-logic` 20, e2e `update-races` 6
 - [x] Failed worker restore after a stopped Force update (relay 053): retry, honest status and warning, verified re-registration and recovery on check/reconnect/foreground; e2e `update-races` 053 (3)
+- [x] Failed worker installation (relay 057, Grok F-056-1): `install-failed` diagnosis for silent/manual checks incl. fast failures, Force update refuses, honest first-install status, no false offline claim; e2e `update-races` 057 (2)
 - [ ] Owner: rest of the iPhone script (Q19 update to alpha.4, Q21 VoiceOver/Larger Text/safe areas, Q24 install/offline/reopen)
 - [ ] Release candidate build and owner approval to publish
 

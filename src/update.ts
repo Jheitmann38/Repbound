@@ -20,7 +20,7 @@ import { onUnsavedChange, requestUnsavedAttention, unsavedCount, waitForWrites, 
 import { createReloadGate, type ReloadOutcome } from './reloadGate.ts';
 import { classifyControllerChange, createCheckCoalescer, diagnose, restoreWithRetry, runRepair, waitBounded, type RepairBlock } from './updateLogic.ts';
 
-export type CheckResult = 'up-to-date' | 'update-ready' | 'restart-needed' | 'server-newer' | 'offline' | 'timeout' | 'error' | 'unsupported';
+export type CheckResult = 'up-to-date' | 'update-ready' | 'restart-needed' | 'server-newer' | 'install-failed' | 'offline' | 'timeout' | 'error' | 'unsupported';
 
 export interface BuildInfo {
   version: string;
@@ -208,19 +208,43 @@ function syncFromRegistration() {
   });
 }
 
-function watch(w: ServiceWorker | null) {
-  w?.addEventListener('statechange', () => syncFromRegistration());
+/** When a worker last failed to install (any registration of this page), so a check can report it. */
+let lastInstallFailure = 0;
+/** A worker that became redundant without ever being kept (installed or activated) failed to install. */
+const installFailed = (r: ServiceWorkerRegistration, w: ServiceWorker) => w.state === 'redundant' && r.waiting !== w && r.active !== w;
+
+function watch(w: ServiceWorker | null, r: ServiceWorkerRegistration) {
+  if (!w) return;
+  let kept = false;
+  w.addEventListener('statechange', () => {
+    if (w.state === 'installed' || w.state === 'activated') kept = true;
+    syncFromRegistration();
+    // relay 057: a failed install (e.g. one shell file returned an error) must not leave a stale "registered"
+    // claim. On a first install the browser drops the registration: verify it and say so honestly.
+    if (!kept && installFailed(r, w)) {
+      lastInstallFailure = Date.now();
+      void navigator.serviceWorker.getRegistration().then(
+        (live) => {
+          if (!live && reg === r) forgetRegistration();
+        },
+        () => undefined,
+      );
+    }
+  });
 }
 
-function waitForInstall(r: ServiceWorkerRegistration): Promise<void> {
-  const w = r.installing;
+/** Waits for w to install. Rejects with "install-failed" if it becomes redundant instead (relay 057). */
+function waitForInstall(r: ServiceWorkerRegistration, w: ServiceWorker | null): Promise<void> {
   if (!w) return Promise.resolve();
   return withTimeout(
-    new Promise<void>((resolve) => {
+    new Promise<void>((resolve, reject) => {
       const done = () => {
-        if (w.state === 'installed' || w.state === 'activated' || w.state === 'redundant') {
+        if (w.state === 'installed' || w.state === 'activated' || r.waiting === w || r.active === w) {
           w.removeEventListener('statechange', done);
           resolve();
+        } else if (w.state === 'redundant') {
+          w.removeEventListener('statechange', done);
+          reject(new Error('install-failed'));
         }
       };
       w.addEventListener('statechange', done);
@@ -255,6 +279,7 @@ const MESSAGES: Record<CheckResult, UpdateMessage> = {
   'up-to-date': { kind: 'success', text: 'You have the latest version.' },
   'update-ready': { kind: 'info', text: 'An update is ready to install.' },
   'restart-needed': { kind: 'info', text: 'A newer version is already installed on this device. Tap Restart to use it.' },
+  'install-failed': { kind: 'error', text: "The new version didn't download completely, so it wasn't installed. This version still works, offline too. Try Check for updates again later." },
   'server-newer': { kind: 'info', text: 'A newer version is on the server but hasn\'t downloaded yet. Use "Force update and restart".' },
   offline: { kind: 'error', text: "You're offline. Connect to the internet and try again." },
   timeout: { kind: 'error', text: 'The update check timed out. Try again on a better connection.' },
@@ -264,7 +289,7 @@ const MESSAGES: Record<CheckResult, UpdateMessage> = {
 
 let lastAuto = 0;
 
-const CHECK_ERRORS: CheckResult[] = ['offline', 'timeout', 'error', 'unsupported'];
+const CHECK_ERRORS: CheckResult[] = ['install-failed', 'offline', 'timeout', 'error', 'unsupported'];
 const STALE_UI: UpdateMessage = { kind: 'info', text: 'A newer version was installed in another window. Tap Restart to use it. Nothing restarts by itself.' };
 
 async function runCheck(): Promise<CheckResult> {
@@ -275,16 +300,26 @@ async function runCheck(): Promise<CheckResult> {
     if (!state.supported) result = 'unsupported';
     else if (typeof navigator.onLine === 'boolean' && !navigator.onLine) result = 'offline';
     else {
+      const started = Date.now();
       // Registration may still be starting (or may have failed): wait for it, bounded, instead of reporting an error.
       const r = await ensureRegistration();
       if (!r) {
-        result = 'error';
+        result = lastInstallFailure >= started ? 'install-failed' : 'error';
         detail = 'service worker not registered';
       } else {
         try {
-          await withTimeout(r.update(), TIMEOUTS.update, 'update');
+          // Catch the new worker even if its install fails before update() resolves (fast failures).
+          let found: ServiceWorker | null = r.installing;
+          const onFound = () => (found = r.installing ?? found);
+          r.addEventListener('updatefound', onFound);
+          try {
+            await withTimeout(r.update(), TIMEOUTS.update, 'update');
+            await new Promise((res) => setTimeout(res, 50)); // let a queued "updatefound" arrive
+          } finally {
+            r.removeEventListener('updatefound', onFound);
+          }
           syncFromRegistration();
-          await waitForInstall(r);
+          await waitForInstall(r, found ?? r.installing);
           syncFromRegistration();
           const server = await readServer().catch(() => undefined);
           const controller = await readControllerBuild();
@@ -293,7 +328,8 @@ async function runCheck(): Promise<CheckResult> {
         } catch (e) {
           const msg = e instanceof Error ? e.message : String(e);
           detail = msg.slice(0, 120);
-          result = msg.startsWith('timeout') ? 'timeout' : !navigator.onLine ? 'offline' : 'error';
+          // A first install that fails removes the registration, so update() itself may fail: still an install failure.
+          result = msg === 'install-failed' || lastInstallFailure >= started ? 'install-failed' : msg.startsWith('timeout') ? 'timeout' : !navigator.onLine ? 'offline' : 'error';
         }
       }
     }
@@ -406,6 +442,9 @@ export async function forceUpdate(): Promise<boolean> {
   if (refuseIfUnsaved()) return false;
   if (r === 'update-ready') return applyUpdate();
   if (r === 'restart-needed') return restartApp(); // already installed by another tab: a plain restart, no repair
+  // relay 057: the new worker failed to install. A repair would remove the working worker and reload into a
+  // version that can't install either, so nothing is removed; the check already said to try again later.
+  if (r === 'install-failed') return false;
   if (r !== 'server-newer' || !reg || !state.server) return false;
 
   const registration = reg;
@@ -507,9 +546,12 @@ function reportPending() {
   if (Date.now() - p.at > 120_000) return;
   const now = state.installed;
   const changed = now.version !== p.fromVersion || (!!now.build && !!p.fromBuild && now.build !== p.fromBuild);
+  const offlineReady = !!navigator.serviceWorker.controller;
   setState({
     message: changed
-      ? { kind: 'success', text: `Updated to ${now.version}${now.build ? ` (${now.build})` : ''}. Your data is unchanged.` }
+      ? offlineReady
+        ? { kind: 'success', text: `Updated to ${now.version}${now.build ? ` (${now.build})` : ''}. Your data is unchanged.` }
+        : { kind: 'info', text: `Updated to ${now.version}. Your data is unchanged. Offline use is still being set up: keep the app open while online, then tap Check for updates.` }
       : { kind: 'error', text: `Still on ${now.version}. The update didn't apply. Close the app completely, reopen it and try again.` },
   });
 }
@@ -524,10 +566,10 @@ function adopt(r: ServiceWorkerRegistration) {
   syncFromRegistration();
   if (adopted.has(r)) return;
   adopted.add(r);
-  watch(r.installing);
-  watch(r.waiting);
+  watch(r.installing, r);
+  watch(r.waiting, r);
   r.addEventListener('updatefound', () => {
-    watch(r.installing);
+    watch(r.installing, r);
     syncFromRegistration();
   });
 }
